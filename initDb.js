@@ -138,8 +138,10 @@ export async function initializeDatabase() {
       await crearTablaVentasEspera();
       await db.execute('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS activo INTEGER NOT NULL DEFAULT 1');
       await crearTablaAjustesTesoreria();
+      await crearTablaAplicacionesAbono();
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fecha_anulacion TIMESTAMP');
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS detalle_declarado TEXT');
+      await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS revision TEXT');
 
       // Desglose del arqueo de cada turno (ventas vs abonos) para el cierre consolidado
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS declarado_ventas_cop DOUBLE PRECISION;');
@@ -749,10 +751,12 @@ async function runMigrations() {
   // Usuarios desactivados (no se borran: se conserva su historial)
   try { await db.execute('ALTER TABLE usuarios ADD COLUMN activo INTEGER NOT NULL DEFAULT 1'); } catch (e) { /* ya existe */ }
   await crearTablaAjustesTesoreria();
+  await crearTablaAplicacionesAbono();
   // Cuándo se anuló cada venta (para la lista de movimientos de Tesorería)
   try { await db.execute('ALTER TABLE ventas ADD COLUMN fecha_anulacion TIMESTAMP'); } catch (e) { /* ya existe */ }
   // Pagos que el cajero agregó uno por uno en el cierre (para el ticket del turno)
   try { await db.execute('ALTER TABLE sesiones_caja ADD COLUMN detalle_declarado TEXT'); } catch (e) { /* ya existe */ }
+  try { await db.execute('ALTER TABLE sesiones_caja ADD COLUMN revision TEXT'); } catch (e) { /* ya existe */ }
   // Desglose del arqueo de cada turno (ventas vs abonos) para el cierre consolidado
   try { await db.execute("ALTER TABLE sesiones_caja ADD COLUMN declarado_ventas_cop REAL"); } catch(e) {}
   try { await db.execute("ALTER TABLE sesiones_caja ADD COLUMN declarado_abonos_cop REAL"); } catch(e) {}
@@ -1021,6 +1025,21 @@ async function crearTablaVentasEspera() {
     creado_en TEXT NOT NULL,
     actualizado_en TEXT
   )`);
+}
+
+// Qué compras a crédito (o deudas anotadas a mano) canceló cada abono.
+// tipo: 'venta' (ref_id = ventas.id), 'deuda' (ref_id = abonos_credito.id de la deuda) o 'saldo'
+// (deuda anterior sin detalle, ref_id = 0).
+async function crearTablaAplicacionesAbono() {
+  const pg = !!usePostgres;
+  await db.execute(`CREATE TABLE IF NOT EXISTS abonos_aplicaciones (
+    id ${pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT'},
+    abono_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL,
+    ref_id INTEGER NOT NULL,
+    monto_cop ${pg ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_abonos_aplicaciones_abono ON abonos_aplicaciones (abono_id)');
 }
 
 // Tesorería: cuadres con la realidad, aportes y retiros del dueño (no son ventas ni gastos)

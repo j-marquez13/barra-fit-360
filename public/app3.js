@@ -482,6 +482,7 @@ checkApiHealth();
       tab.classList.add('active');
       document.querySelectorAll('.report-panel').forEach(p => p.classList.remove('active'));
       document.getElementById(`report-${target}`).classList.add('active');
+      if (target === 'errores') loadErroresCierre();
     });
   });
 
@@ -493,6 +494,7 @@ checkApiHealth();
       tab.classList.add('active');
       document.querySelectorAll('.cred-panel').forEach(p => p.classList.remove('active'));
       document.getElementById(`cred-${target}`).classList.add('active');
+      if (target === 'antiguedad') loadAntiguedad();
       if (target === 'whatsapp') {
         if (typeof refreshWhatsAppEstado === 'function') refreshWhatsAppEstado();
         if (typeof loadReporteSemanal === 'function') loadReporteSemanal();
@@ -906,7 +908,7 @@ function renderCart() {
     div.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
         <div class="item-details">
-          <h4>${prod.nombre}${item.notas ? `<br><small style="color:var(--color-muted);font-weight:normal;font-size:0.85rem;">${item.notas}</small>` : ''}</h4>
+          <h4>${prod.nombre}${item.opciones_txt ? `<br><small class="cart-opciones">${escHtml(item.opciones_txt)}</small>` : ''}${item.notas ? `<br><small style="color:var(--color-muted);font-weight:normal;font-size:0.85rem;">${item.notas}</small>` : ''}</h4>
           <span class="price">$${Number(prod.precio_venta).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })} x ${item.cantidad}</span>
         </div>
         <div class="quantity-controls">
@@ -918,7 +920,7 @@ function renderCart() {
         <button class="remove-item-btn" onclick="event.stopPropagation(); removeFromCart(${index})"><i data-lucide="trash-2"></i></button>
       </div>
       ${extrasHtml}
-      ${item.costo_produccion_calculado !== undefined ? `<div style="font-size:0.75rem; color:var(--cyan-neon); margin-left:10px; margin-top:4px; padding: 4px 8px; background: rgba(0,210,255,0.08); border-radius: 4px; display:inline-block;">💰 Costo: $${item.costo_produccion_calculado.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</div>` : ''}
+      ${item.costo_produccion_calculado !== undefined && esAdminTes() ? `<div style="font-size:0.75rem; color:var(--cyan-neon); margin-left:10px; margin-top:4px; padding: 4px 8px; background: rgba(0,210,255,0.08); border-radius: 4px; display:inline-block;">💰 Costo: $${item.costo_produccion_calculado.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</div>` : ''}
     `;
 
     DOM.cartItemsContainer.appendChild(div);
@@ -946,6 +948,10 @@ function renderCart() {
   lucide.createIcons();
 }
 
+// Métodos que piden los últimos 4 dígitos de la referencia (para comparar con el banco)
+const REF_OBLIGATORIA = ['Pago Móvil', 'Binance'];
+const ultimos4 = (ref) => String(ref || '').replace(/\D/g, '').slice(-4);
+
 async function quickPay(method, currency) {
   if (!hayTurnoAbierto()) { avisarSinTurno(); return; }
   if (STATE.cart.length === 0) return;
@@ -966,6 +972,17 @@ async function quickPay(method, currency) {
   let montoOriginal = totalCop;
   if (currency === 'USD') montoOriginal = totalCop / tasaUsd;
   if (currency === 'VES') montoOriginal = totalCop / tasaVes;
+
+  // Pago Móvil y Binance piden la referencia: se abre la ventana de cobro ya llena con el monto
+  if (REF_OBLIGATORIA.includes(method)) {
+    openPaymentModal();
+    const campo = { 'Pago Móvil': ['pay-ves-movil', 'ref-ves-movil'], 'Binance': ['pay-binance', 'ref-binance'] }[method];
+    document.getElementById(campo[0]).value = Math.round(montoOriginal * 100) / 100;
+    recalculatePayments();
+    setTimeout(() => document.getElementById(campo[1])?.focus(), 150);
+    showToast(`Escribe los últimos 4 dígitos de la referencia del ${method} y confirma.`, 'info');
+    return;
+  }
 
   const payload = {
     items: STATE.cart,
@@ -1040,6 +1057,82 @@ async function quickPay(method, currency) {
   } catch (error) {
     showToast(error.message, 'danger');
   }
+}
+
+// ============================================
+// OPCIONES DEL BATIDO DE UNA FRUTA: botones grandes con emoji, en tres pasos
+// (1. Fruta, elige 1 · 2. Leche, elige 1 · 3. Proteína y extras). El tipo de cada receta base
+// sale de sus insumos: con un insumo "sabor/fruta" es fruta; con "base líquida" es leche.
+// ============================================
+const EMOJIS_BATIDO = [
+  ['frutos rojos', '🍒'], ['fresa', '🍓'], ['mango', '🥭'], ['piña', '🍍'], ['pina', '🍍'], ['parchita', '💛'], ['maracuy', '💛'],
+  ['cambur', '🍌'], ['banana', '🍌'], ['platano', '🍌'], ['plátano', '🍌'], ['arandan', '🫐'], ['arándan', '🫐'], ['mora', '🫐'],
+  ['coco', '🥥'], ['durazno', '🍑'], ['melon', '🍈'], ['melón', '🍈'], ['patilla', '🍉'], ['sandia', '🍉'], ['sandía', '🍉'],
+  ['guayaba', '🍐'], ['limon', '🍋'], ['limón', '🍋'], ['naranja', '🍊'], ['manzana', '🍎'], ['tropical', '🌴'],
+  ['chocolate', '🍫'], ['cacao', '🍫'], ['vainilla', '🍦'], ['almendra', '🌰'], ['avena', '🌾'], ['yogurt', '🥣'],
+  ['leche', '🥛'], ['agua', '💧'], ['colag', '✨'], ['proteina', '💪'], ['proteína', '💪']
+];
+function emojiBatido(nombre) {
+  const n = String(nombre || '').toLowerCase();
+  const hit = EMOJIS_BATIDO.find(([k]) => n.includes(k));
+  return hit ? hit[1] : '🥤';
+}
+const nombreBonito = (t) => { const s = String(t || '').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+function tipoRecetaBatido(rb) {
+  const porId = new Map((STATE.insumos || []).map(i => [Number(i.id), i]));
+  const ins = (rb.insumos || []).map(x => porId.get(Number(x.insumo_id))).filter(Boolean);
+  if (ins.some(i => i.es_sabor_batido)) return 'fruta';
+  if (ins.some(i => i.es_base_liquida)) return 'leche';
+  return 'extra';
+}
+function recetaBatidoAgotada(rb) {
+  const porId = new Map((STATE.insumos || []).map(i => [Number(i.id), i]));
+  return (rb.insumos || []).some(x => {
+    const i = porId.get(Number(x.insumo_id));
+    return i && (parseFloat(i.stock_actual) || 0) < (parseFloat(x.cantidad) || 0);
+  });
+}
+
+function htmlOpcionesUnaFruta(bases) {
+  const pasos = [
+    { tipo: 'fruta', titulo: '1. Fruta', ayuda: 'elige 1' },
+    { tipo: 'leche', titulo: '2. Leche', ayuda: 'elige 1 · si no lleva, déjalo así' },
+    { tipo: 'extra', titulo: '3. Proteína y extras', ayuda: 'opcional · puedes elegir varios' }
+  ];
+  const tile = (b, tipo) => {
+    const agotado = recetaBatidoAgotada(b);
+    return `
+      <label class="bat-tile ${agotado ? 'bat-tile-off' : ''}" title="${escHtml(nombreBonito(b.nombre))}">
+        <input type="checkbox" class="rb-opcion-cb" data-id="${b.id}" data-costo="${parseFloat(b.costo_total) || 0}" data-tipo="${tipo}"
+          data-nombre="${escHtml(nombreBonito(b.nombre))}" ${agotado ? 'disabled' : ''} onchange="elegirOpcionBatido(this)">
+        <span class="bat-tile-emoji">${emojiBatido(b.nombre)}</span>
+        <span class="bat-tile-nombre">${escHtml(nombreBonito(b.nombre))}</span>
+        ${agotado ? '<span class="bat-tile-agotado">Agotado</span>' : ''}
+      </label>`;
+  };
+  return pasos.map(p => {
+    const items = bases.filter(b => tipoRecetaBatido(b) === p.tipo);
+    if (!items.length) return '';
+    return `
+      <div class="bat-paso">${p.titulo} <small>${p.ayuda}</small></div>
+      <div class="bat-tiles">${items.map(b => tile(b, p.tipo)).join('')}</div>`;
+  }).join('') + '<div class="bat-resumen" id="bat-resumen">Elige la fruta del batido.</div>';
+}
+
+// Fruta y leche: solo una (tocar otra cambia la elección; tocar la misma la quita)
+window.elegirOpcionBatido = function(cb) {
+  if (cb.checked && (cb.dataset.tipo === 'fruta' || cb.dataset.tipo === 'leche')) {
+    document.querySelectorAll(`.rb-opcion-cb[data-tipo="${cb.dataset.tipo}"]`).forEach(o => { if (o !== cb) o.checked = false; });
+  }
+  if (typeof window.updateBatidoCost === 'function') window.updateBatidoCost();
+};
+
+// "🍓 Batido de fresa · 🥛 Leche entera · 🍦 Vainilla"
+function resumenOpcionesBatido() {
+  return [...document.querySelectorAll('.rb-opcion-cb:checked')]
+    .sort((a, b) => ['fruta', 'leche', 'extra'].indexOf(a.dataset.tipo) - ['fruta', 'leche', 'extra'].indexOf(b.dataset.tipo))
+    .map(c => `${emojiBatido(c.dataset.nombre)} ${c.dataset.nombre}`).join(' · ');
 }
 
 // 5. CONTROLADORES DEL CARRITO
@@ -1123,7 +1216,7 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
             <input type="checkbox" class="ins-manual-cb" data-id="${ins.id}" ${agotado ? 'disabled' : ''}>
             <span class="batido-check"><i data-lucide="check"></i></span>
             <span class="batido-option-body">
-              <span class="batido-option-name">${ins.nombre}</span>
+              <span class="batido-option-name">${emojiBatido(ins.nombre)} ${ins.nombre}</span>
               <span class="batido-option-sub">${ins.unidad_medida || ''}</span>
             </span>
             <span class="batido-badge ${badgeClass}">${badgeText}</span>
@@ -1162,10 +1255,10 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         ];
         opcionesHtml = gruposInsumos.map(g => grupoBatido(g.titulo, g.icono, g.items.map(cardInsumo))).join('');
       } else if (!prod.receta_base_id && tieneRecetasBase) {
-        opcionesHtml = grupoBatido('Recetas base', '🧩', basesActivas.map(cardRecetaBase));
+        opcionesHtml = htmlOpcionesUnaFruta(basesActivas);
       }
 
-      const searchHtml = opcionesHtml
+      const searchHtml = opcionesHtml && (esCombinado || !tieneRecetasBase)
         ? `
         <div class="batido-toolbar">
           <input type="text" id="batido-search" class="batido-search" placeholder="🔍 Buscar por nombre o ingrediente..." oninput="filtrarBatidoOpciones(this.value)">
@@ -1179,6 +1272,11 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         });
         const el = document.getElementById('bati-costo-el');
         if (el) el.textContent = '$' + newCost.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
+        const res = document.getElementById('bat-resumen');
+        if (res) {
+          const txt = resumenOpcionesBatido();
+          res.innerHTML = txt ? `Tu batido: <strong>${txt}</strong>` : 'Elige la fruta del batido.';
+        }
       };
 
       window.filtrarBatidoOpciones = (q) => {
@@ -1202,18 +1300,18 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         initialCost = 0;
       }
 
-      openGenericModal(`Opciones para ${prod.nombre}`, `
+      openGenericModal(`${emojiBatido(prod.nombre)} ${prod.nombre}`, `
         ${baseHtml}
         ${propiosHtml}
         ${searchHtml}
         ${opcionesHtml}
-        <div style="margin-top:12px; padding:12px 15px; background:linear-gradient(135deg, rgba(34,197,94,0.08), rgba(34,197,94,0.04)); border:1px solid rgba(34,197,94,0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
+        ${esAdminTes() || !esNormalConRecetas ? `<div style="margin-top:12px; padding:12px 15px; background:linear-gradient(135deg, rgba(34,197,94,0.08), rgba(34,197,94,0.04)); border:1px solid rgba(34,197,94,0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
           <span style="font-weight:600; font-size:0.9rem; color:var(--color-muted);">💰 ${esNormalConRecetas ? 'Costo calculado (Recetas Base):' : 'Costo fijo del producto:'}</span>
           <span id="bati-costo-el" style="font-weight:700; font-size:1.1rem; color:var(--success);">$${initialCost.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2})}</span>
         </div>
         <p style="font-size:0.75rem; color:var(--color-muted); margin-top:6px; text-align:center;">
           ${esNormalConRecetas ? 'El costo de producción se calcula sumando las recetas base seleccionadas.' : 'Las selecciones solo descuentan stock — no modifican el costo.'}
-        </p>`,
+        </p>` : ''}`,
         () => {
           let costoFinal = parseFloat(prod.costo_produccion) || 0;
           baseSel = [];
@@ -1227,12 +1325,16 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
             STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null });
           } else if (!prod.receta_base_id && tieneRecetasBase) {
             // Batido normal con recetas base: Costo dinámico basado en las recetas
+            if (document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:not(:disabled)') && !document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:checked')) {
+              showToast('Elige la fruta del batido.', 'warning');
+              return;
+            }
             let costoDinamico = 0;
             document.querySelectorAll('.rb-opcion-cb:checked').forEach(cb => {
               baseSel.push(parseInt(cb.dataset.id));
               costoDinamico += parseFloat(cb.dataset.costo) || 0;
             });
-            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: baseSel.length > 0 ? costoDinamico : costoFinal, receta_base_ids: baseSel.length > 0 ? baseSel : null });
+            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: baseSel.length > 0 ? costoDinamico : costoFinal, receta_base_ids: baseSel.length > 0 ? baseSel : null, opciones_txt: resumenOpcionesBatido() });
           } else {
             // Batido con receta base fija o sin opciones
             STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoFinal, receta_base_ids: null });
@@ -1241,7 +1343,8 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
           closeGenericModal();
         }
       );
-      return;
+      DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="plus"></i> Agregar al pedido';
+      lucide.createIcons();
       return;
     }
   }
@@ -1434,6 +1537,23 @@ async function submitPayment() {
 
   const chkCortesia = document.getElementById('chk-cortesia');
   const isCortesia = STATE.isCortesia || (chkCortesia && chkCortesia.checked);
+
+  // Pago Móvil y Binance: últimos 4 dígitos de la referencia, para comparar con el banco
+  if (!isCortesia) {
+    const sinRef = inputMappings.find(m => REF_OBLIGATORIA.includes(m.metodo) && pagos.some(p => p.metodo_pago === m.metodo) &&
+      String(document.getElementById(m.refId)?.value || '').replace(/\D/g, '').length < 4);
+    if (sinRef) {
+      const refInput = document.getElementById(sinRef.refId);
+      refInput?.classList.add('input-error');
+      refInput?.focus();
+      showToast(`Escribe los últimos 4 dígitos de la referencia del ${sinRef.metodo}.`, 'warning');
+      DOM.btnConfirmPayment.disabled = false;
+      DOM.btnConfirmPayment.innerHTML = `<i data-lucide="check-circle-2"></i><span>Confirmar Venta</span>`;
+      lucide.createIcons();
+      return;
+    }
+    pagos.forEach(p => { if (REF_OBLIGATORIA.includes(p.metodo_pago)) p.referencia = ultimos4(p.referencia); });
+  }
   const isCredito = pagos.some(p => p.metodo_pago === 'Crédito');
   
   let clienteId = null;
@@ -3280,15 +3400,38 @@ window.loadClientDetail = async function(clientId) {
 
     // Historial
     const tbody = document.getElementById('tbody-client-history');
+    // Compras con sus productos; abonos con lo que pagaron (método y moneda) y qué compras cancelaron
     const movements = [];
+    const nota = (t) => t && t !== '-' && t !== 'Venta desde Terminal POS' ? `<div class="mov-nota">${escHtml(t)}</div>` : '';
     if (data.compras) {
       data.compras.forEach(v => {
-        movements.push({ fecha: v.fecha, tipo: 'Compra', monto: parseFloat(v.total), notas: v.notas || '-' });
+        const anulada = v.tipo_transaccion === 'Anulada';
+        const credito = parseFloat(v.monto_credito) || 0;
+        const total = parseFloat(v.total) || 0;
+        movements.push({
+          fecha: v.fecha, fecha_txt: v.fecha_txt, tipo: anulada ? 'Anulada' : 'Compra', clase: anulada ? 'status-critical' : 'status-warn', signo: '', monto: total,
+          detalle: `${v.productos ? `<div class="mov-productos">${escHtml(v.productos)}</div>` : ''}${!anulada && credito > 0 && credito < total - 0.5 ? `<div class="mov-nota">A crédito: ${fmtMontoMoneda(credito, 'COP')}</div>` : ''}${nota(v.notas)}`
+        });
       });
     }
     if (data.abonos) {
       data.abonos.forEach(a => {
-        movements.push({ id: a.id, fecha: a.fecha, tipo: 'Abono', monto: parseFloat(a.monto_total_cop), notas: a.notas || '-' });
+        const monto = parseFloat(a.monto_total_cop) || 0;
+        if (a.es_deuda) {
+          // Deuda anotada a mano (se guarda en la tabla de abonos con monto negativo, pero NO es un abono)
+          movements.push({ fecha: a.fecha, fecha_txt: a.fecha_txt, tipo: 'Deuda', clase: 'status-warn', signo: '+', monto: -monto,
+            detalle: `<div class="mov-productos">Deuda anotada a mano</div>${nota(a.notas && a.notas !== 'Deuda anotada a mano' ? a.notas : '')}
+              <div class="mov-acciones"><button class="action-btn btn-danger" style="padding: 2px 5px; font-size: 12px;" onclick="eliminarAbono(${a.id}, true)">Borrar deuda</button></div>` });
+          return;
+        }
+        const pago = (a.pagos || []).map(p => `${escHtml(p.metodo_pago)} <strong>${fmtMontoMoneda(p.monto_original, p.moneda)}</strong>${p.moneda !== 'COP' ? ` <small>(${fmtMontoMoneda(p.monto_cop, 'COP')})</small>` : ''}${p.referencia ? ` <small>· Ref. ${escHtml(p.referencia)}</small>` : ''}`).join(' + ');
+        const cancelo = (a.cancelo || []).map(c => `<li>${escHtml(c.descripcion)}: ${fmtMontoMoneda(c.monto_cop, 'COP')}</li>`).join('');
+        movements.push({
+          fecha: a.fecha, fecha_txt: a.fecha_txt, tipo: 'Abono', clase: 'status-ok', signo: '-', monto,
+          detalle: `${pago ? `<div class="mov-pago">Pagó con: ${pago}</div>` : ''}${cancelo ? `<ul class="mov-cancelo">${cancelo}</ul>` : ''}${nota(a.notas)}
+            <div class="mov-acciones"><button class="action-btn btn-mini" onclick="verReciboAbono(${a.id})"><i data-lucide="receipt"></i> Recibo</button>
+            <button class="action-btn btn-danger" style="padding: 2px 5px; font-size: 12px;" onclick="eliminarAbono(${a.id})">Borrar</button></div>`
+        });
       });
     }
     movements.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
@@ -3298,10 +3441,10 @@ window.loadClientDetail = async function(clientId) {
     } else {
       tbody.innerHTML = movements.map(m => `
         <tr>
-          <td>${new Date(m.fecha).toLocaleString('es-ES')}</td>
-          <td><span class="status-pill ${m.tipo === 'Abono' ? 'status-ok' : 'status-warn'}">${m.tipo}</span></td>
-          <td class="font-outfit">${m.tipo === 'Abono' ? '-' : ''}$${m.monto.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</td>
-          <td>${m.notas} ${m.tipo === 'Abono' ? `<button class="action-btn btn-danger" style="padding: 2px 5px; font-size: 12px; margin-left: 10px;" onclick="eliminarAbono(${m.id})">Borrar</button>` : ''}</td>
+          <td>${escHtml(m.fecha_txt || new Date(m.fecha).toLocaleDateString('es-ES'))}</td>
+          <td><span class="status-pill ${m.clase}">${m.tipo}</span></td>
+          <td class="font-outfit">${m.signo}${fmtMontoMoneda(m.monto, 'COP')}</td>
+          <td class="mov-detalle">${m.detalle || '-'}</td>
         </tr>
       `).join('');
     }
@@ -4545,173 +4688,263 @@ window.showEditClienteModal = function() {
   });
 }
 
-const ABONO_PAGO_ROW_HTML = `
-  <div class="abono-pago-card-head">
-    <span class="abono-pago-num">Pago</span>
-    <button type="button" class="abono-pago-remove" onclick="eliminarFilaPagoAbono(this)"><i data-lucide="x"></i></button>
-  </div>
-  <div class="abono-pago-fields">
-    <div class="form-group" style="margin:0;"><label>Método</label>
-      <select class="abono-metodo" onchange="abonoAutoMoneda(this)">
-        <option value="Efectivo COP">Efectivo COP</option>
-        <option value="Bancolombia">Bancolombia</option>
-        <option value="Efectivo USD">Efectivo USD</option>
-        <option value="Pago Móvil">Pago Móvil (VES)</option>
-        <option value="Binance">Binance</option>
-      </select>
-    </div>
-    <div class="form-group" style="margin:0;"><label>Moneda</label>
-      <select class="abono-moneda" onchange="recalcAbonoTotal()">
-        <option value="COP">COP</option>
-        <option value="USD">USD</option>
-        <option value="VES">VES</option>
-      </select>
-    </div>
-    <div class="form-group" style="margin:0;"><label>Monto</label>
-      <input type="text" inputmode="decimal" class="abono-monto" placeholder="0.00" oninput="recalcAbonoTotal()">
-    </div>
-  </div>
-`;
+// ============================================
+// COBRAR ABONO: el cajero marca qué compras paga el cliente (o escribe otro monto en pesos) y
+// con qué paga. El sistema le dice cuánto cobrar en Bs o US$ con la tasa del día. La deuda baja
+// exactamente los pesos del abono; si paga de más, le queda saldo a favor.
+// ============================================
+const METODOS_ABONO = [
+  { metodo: 'Efectivo COP', moneda: 'COP', nombre: 'Efectivo pesos' },
+  { metodo: 'Bancolombia', moneda: 'COP', nombre: 'Bancolombia' },
+  { metodo: 'Pago Móvil', moneda: 'VES', nombre: 'Pago Móvil (Bs)' },
+  { metodo: 'Binance', moneda: 'USD', nombre: 'Binance (US$)' },
+  { metodo: 'Efectivo USD', moneda: 'USD', nombre: 'Efectivo dólares' }
+];
 
-window.abonoAutoMoneda = function(selectEl) {
-  const metodo = selectEl.value;
-  const row = selectEl.closest('.abono-pago-row');
-  if (!row) return;
-  const mon = row.querySelector('.abono-moneda');
-  if (mon) {
-    if (metodo === 'Efectivo USD' || metodo === 'Zelle' || metodo === 'Binance') mon.value = 'USD';
-    else if (metodo === 'Pago Móvil') mon.value = 'VES';
-    else mon.value = 'COP';
-  }
-  recalcAbonoTotal();
-};
-
-window.agregarFilaPagoAbono = function() {
-  const container = document.getElementById('abono-pagos-container');
-  if (!container) return;
-  const row = document.createElement('div');
-  row.className = 'abono-pago-row';
-  row.innerHTML = ABONO_PAGO_ROW_HTML;
-  container.appendChild(row);
-  renumberAbonoRows();
-  recalcAbonoTotal();
-  lucide.createIcons();
-};
-
-window.eliminarFilaPagoAbono = function(btn) {
-  const row = btn.closest('.abono-pago-row');
-  if (!row) return;
-  row.remove();
-  renumberAbonoRows();
-  recalcAbonoTotal();
-};
-
-function renumberAbonoRows() {
-  const rows = document.querySelectorAll('#abono-pagos-container .abono-pago-row');
-  rows.forEach((row, i) => {
-    const num = row.querySelector('.abono-pago-num');
-    if (num) num.textContent = 'Pago ' + (i + 1);
-  });
+// Cuánto cobrar en la moneda del método por un monto en pesos
+function cobrarEnMoneda(cop, moneda) {
+  if (moneda === 'COP') return { monto: Math.round(cop * 100) / 100, texto: fmtMontoMoneda(cop, 'COP') };
+  const tasa = parseFloat(STATE.tasas?.[moneda]) || 0;
+  if (!tasa) return { monto: 0, texto: 'Sin tasa del día', sinTasa: true };
+  const monto = Math.round((cop / tasa) * 100) / 100;
+  return { monto, texto: fmtMontoMoneda(monto, moneda) };
 }
 
-window.recalcAbonoTotal = function() {
-  const totalEl = document.getElementById('abono-total');
-  if (!totalEl) return;
-  // Sin tasa del día los abonos en USD/Bs no suman (el servidor los rechaza)
-  const rateUsd = parseFloat(STATE.tasas?.USD) || 0;
-  const rateVes = parseFloat(STATE.tasas?.VES) || 0;
-  let totalCop = 0;
-  document.querySelectorAll('.abono-pago-row').forEach(row => {
-    const moneda = row.querySelector('.abono-moneda')?.value || 'COP';
-    const monto = parseMontoAbono(row.querySelector('.abono-monto')?.value);
-    if (moneda === 'USD') totalCop += monto * rateUsd;
-    else if (moneda === 'VES') totalCop += monto * rateVes;
-    else totalCop += monto;
-  });
-  totalEl.textContent = '$' + totalCop.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 }) + ' COP';
-};
-
-function parseMontoAbono(raw) {
-  if (raw == null) return 0;
-  let s = String(raw).trim();
-  if (!s) return 0;
-  // Formato Colombia: punto = miles, coma = decimal (ej: 40.000,50)
-  if (s.includes(',')) {
-    s = s.replace(/\./g, '').replace(',', '.');
-  } else {
-    const dots = s.split('.');
-    if (dots.length > 2 || (dots.length === 2 && dots[1].length > 2)) {
-      s = s.replace(/\./g, '');
-    }
-  }
-  const n = parseFloat(s);
-  return isNaN(n) ? 0 : n;
-}
-
-function showAbonoModal(clientId, clientName, saldoActual) {
+async function showAbonoModal(clientId, clientName) {
   if (!hayTurnoAbierto()) { avisarSinTurno(); return; }
   if (estaSinConexion()) { alert('Sin conexión. Los abonos necesitan internet; sin conexión solo se pueden hacer ventas.'); return; }
-  cargarTasas().then(() => { if (typeof recalcAbonoTotal === 'function') recalcAbonoTotal(); });
-  openGenericModal(`Registrar Abono — ${clientName}`, `
+  let datos;
+  try {
+    await cargarTasas();
+    const res = await fetch(`/api/clientes/${clientId}/pendientes`);
+    datos = await res.json();
+    if (!res.ok) throw new Error(datos.error || 'No se pudo cargar lo que debe el cliente.');
+  } catch (e) {
+    showToast(e.message, 'danger');
+    return;
+  }
+  const debe = datos.total || 0;
+  const telValido = String(datos.telefono || '').replace(/\D/g, '').length >= 10;
+  const opciones = METODOS_ABONO.map(m => `<option value="${m.metodo}">${m.nombre}</option>`).join('');
+  const filasDeuda = datos.pendientes.map((p, i) => `
+    <label class="abono-deuda">
+      <input type="checkbox" data-i="${i}">
+      <span class="abono-deuda-info">
+        <span class="abono-deuda-fecha">${escHtml(p.fecha_txt || 'Antes')}</span>
+        <span class="abono-deuda-desc">${escHtml(p.descripcion)}</span>
+        ${p.falta < p.monto - 0.005 ? `<small class="abono-deuda-parcial">Falta de ${fmtMontoMoneda(p.monto, 'COP')}</small>` : ''}
+      </span>
+      <strong class="abono-deuda-monto">${fmtMontoMoneda(p.falta, 'COP')}</strong>
+    </label>`).join('');
+
+  openGenericModal(`Cobrar abono — ${clientName}`, `
     <div class="abono-resumen">
-      <span>Saldo deudor actual:</span>
-      <strong>$${saldoActual.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })} COP</strong>
+      <span>${datos.saldo < 0 ? 'Saldo a favor:' : 'Debe en total:'}</span>
+      <strong>${fmtMontoMoneda(Math.abs(datos.saldo), 'COP')}</strong>
     </div>
 
-    <div id="abono-pagos-container">
-      <div class="abono-pago-row">
-        ${ABONO_PAGO_ROW_HTML}
-      </div>
+    <div class="abono-paso">1. ¿Qué va a pagar?</div>
+    ${datos.pendientes.length ? `<div class="abono-deudas">${filasDeuda}</div>` : '<p class="abono-nada">No tiene compras pendientes. Si deja plata, quedará como saldo a favor.</p>'}
+    <div class="abono-atajos">
+      ${datos.pendientes.length ? '<button type="button" class="action-btn btn-mini" id="abono-todo"><i data-lucide="check-check"></i> Pagar todo</button>' : ''}
+      <button type="button" class="action-btn btn-mini secondary" id="abono-otro"><i data-lucide="pencil"></i> Otro monto en pesos</button>
+    </div>
+    <div id="abono-otro-wrap" class="abono-otro" style="display:${datos.pendientes.length ? 'none' : ''};">
+      <label for="abono-otro-monto">¿Cuántos pesos abona?</label>
+      <input type="text" inputmode="decimal" id="abono-otro-monto" placeholder="Ej: 20.000" autocomplete="off">
+      <div class="monto-ayuda" id="abono-otro-ayuda"></div>
+      <small>Se aplica primero a lo más viejo. Si paga más de lo que debe, le queda saldo a favor.</small>
     </div>
 
-    <button type="button" class="btn-abono-add" onclick="agregarFilaPagoAbono()">
-      <i data-lucide="plus"></i> Agregar otro pago (Pago Mixto)
-    </button>
+    <div class="abono-total"><span>Total del abono:</span><strong id="abono-total">$0</strong></div>
+    <div id="abono-favor" class="monto-aviso" style="display:none;"></div>
 
-    <div class="abono-total">
-      <span>Total a abonar:</span>
-      <strong id="abono-total">$0 COP</strong>
-    </div>
+    <div class="abono-paso">2. ¿Con qué paga?</div>
+    <div id="abono-metodos"></div>
+    <button type="button" class="btn-abono-add" id="abono-mas-metodo"><i data-lucide="plus"></i> Pagar con otro método (mixto)</button>
+    <div id="abono-aviso" class="monto-aviso" style="display:none;"></div>
 
-    <div class="form-group"><label>Notas</label><input type="text" id="inp-abono-notas" placeholder="Ej: Abono parcial"></div>
+    <label class="abono-recibo"><input type="checkbox" id="abono-enviar-recibo" ${telValido ? 'checked' : 'disabled'}>
+      ${telValido ? `Enviar recibo por WhatsApp al <strong>${escHtml(datos.telefono)}</strong>` : 'Enviar recibo por WhatsApp <small>(el cliente no tiene teléfono: agrégalo con Editar)</small>'}</label>
+
+    <div class="form-group" style="margin-top:12px;"><label>Notas</label><input type="text" id="inp-abono-notas" placeholder="Ej: Abono parcial"></div>
   `, async () => {
-    const rows = [...document.querySelectorAll('.abono-pago-row')];
-    const pagos = rows.map(row => {
-      const metodo = row.querySelector('.abono-metodo')?.value || 'Efectivo COP';
-      const moneda = row.querySelector('.abono-moneda')?.value || 'COP';
-      const monto = parseMontoAbono(row.querySelector('.abono-monto')?.value);
-      return { metodo_pago: metodo, moneda, monto_original: monto, referencia: '' };
-    }).filter(p => p.monto_original > 0);
-
-    if (pagos.length === 0) {
-      showToast('Ingresa al menos un monto a abonar', 'warning');
+    const total = totalAbono();
+    const pagos = leerPagos();
+    if (total <= 0) { showToast('Marca lo que va a pagar o escribe otro monto en pesos.', 'warning'); return; }
+    if (pagos.some(p => p.cop < 0) || Math.abs(pagos.reduce((s, p) => s + p.cop, 0) - total) > 0.5) {
+      showToast('Los pagos no suman el total del abono. Revisa los montos de cada método.', 'warning'); return;
+    }
+    const sinRef = pagos.findIndex(p => p.cop > 0 && REF_OBLIGATORIA.includes(p.metodo) && ultimos4(p.ref).length < 4);
+    if (sinRef >= 0) {
+      const campo = filas()[sinRef]?.querySelector('.abono-ref');
+      campo?.classList.add('input-error');
+      campo?.focus();
+      showToast(`Escribe los últimos 4 dígitos de la referencia del ${pagos[sinRef].metodo}.`, 'warning');
+      return;
+    }
+    if (pagos.some(p => p.cop > 0 && cobrarEnMoneda(p.cop, p.moneda).sinTasa)) {
+      showToast('No hay tasa del día: por ahora solo se puede cobrar en pesos.', 'warning'); return;
+    }
+    // Paga más de lo que debe: se confirma en la misma pantalla (sin ventanitas del navegador,
+    // que algunas pantallas bloquean) tocando el botón una segunda vez.
+    if (modoOtro && total > debe + 0.5 && confirmadoFavor !== total) {
+      confirmadoFavor = total;
+      const favor = document.getElementById('abono-favor');
+      favor.innerHTML = `⚠️ Abona <strong>${fmtMontoMoneda(total, 'COP')}</strong> pero debe <strong>${fmtMontoMoneda(debe, 'COP')}</strong>.
+        Le quedarán <strong>${fmtMontoMoneda(total - debe, 'COP')}</strong> a favor. Si está bien, toca <strong>Sí, registrar con saldo a favor</strong>.`;
+      favor.style.display = '';
+      favor.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="check"></i> Sí, registrar con saldo a favor';
+      lucide.createIcons();
       return;
     }
 
     const payload = {
       cliente_id: clientId,
-      pagos,
+      pagos: pagos.filter(p => p.cop > 0).map(p => ({ metodo_pago: p.metodo, monto_cop: Math.round(p.cop * 100) / 100, referencia: REF_OBLIGATORIA.includes(p.metodo) ? ultimos4(p.ref) : '' })),
+      enviar_recibo: !!document.getElementById('abono-enviar-recibo')?.checked,
+      aplicar: modoOtro ? [] : marcados().map(p => ({ tipo: p.tipo, id: p.id })),
       tasas: STATE.tasas,
       notas: document.getElementById('inp-abono-notas').value
     };
+    DOM.btnSubmitGeneric.disabled = true;
     try {
       const res = await fetch('/api/abonos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json();
       if (res.status === 201) {
-        showToast(data.mensaje, 'success');
+        const cobrado = (data.pagos || []).map(p => `${p.metodo_pago}: ${fmtMontoMoneda(p.monto_original, p.moneda)}`).join(' + ');
+        const recibo = { enviando: ' Recibo enviado por WhatsApp.', sin_telefono: ' (El cliente no tiene teléfono: no se envió el recibo.)', sin_whatsapp: ' (WhatsApp no está conectado: no se envió el recibo.)' }[data.recibo] || '';
+        showToast(`${data.mensaje} ${cobrado}.${recibo}`, 'success');
         closeGenericModal();
         loadClientesData();
         loadClientDetail(clientId);
       } else {
-        if (res.status === 409 || data.sin_tasa) { await cargarTasas(); recalcAbonoTotal(); } // la tasa del día cambió o no existe
+        if (res.status === 409 || data.sin_tasa) { await cargarTasas(); pintar(); } // la tasa del día cambió o no existe
         showToast(data.error, 'danger');
+        DOM.btnSubmitGeneric.disabled = false;
       }
     } catch (err) {
       showToast('Error de conexión', 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
     }
   });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="check"></i> Registrar abono';
+
+  // ---- Estado del formulario ----
+  let modoOtro = datos.pendientes.length === 0;
+  let confirmadoFavor = 0; // total que el cajero confirmó aunque deje saldo a favor
+  const checks = () => [...document.querySelectorAll('.abono-deuda input[type="checkbox"]')];
+  const marcados = () => checks().filter(c => c.checked).map(c => datos.pendientes[Number(c.dataset.i)]);
+  const totalAbono = () => modoOtro
+    ? leerMonto(document.getElementById('abono-otro-monto').value)
+    : Math.round(marcados().reduce((s, p) => s + p.falta, 0) * 100) / 100;
+  const filas = () => [...document.querySelectorAll('#abono-metodos .abono-metodo-fila')];
+  const leerPagos = () => {
+    const total = totalAbono();
+    const otras = filas().slice(1).map(f => ({ metodo: f.querySelector('select').value, cop: leerMonto(f.querySelector('.abono-pesos-input').value), ref: f.querySelector('.abono-ref').value }));
+    const primera = filas()[0];
+    if (!primera) return [];
+    const resto = Math.round((total - otras.reduce((s, p) => s + p.cop, 0)) * 100) / 100;
+    return [{ metodo: primera.querySelector('select').value, cop: resto, ref: primera.querySelector('.abono-ref').value }, ...otras]
+      .map(p => ({ ...p, moneda: (METODOS_ABONO.find(m => m.metodo === p.metodo) || {}).moneda || 'COP' }));
+  };
+
+  function agregarFilaMetodo(primera) {
+    const fila = document.createElement('div');
+    fila.className = 'abono-metodo-fila';
+    fila.innerHTML = `
+      <select>${opciones}</select>
+      ${primera
+        ? '<span class="abono-metodo-pesos" title="El resto del total"></span>'
+        : '<input type="text" class="abono-pesos-input" inputmode="decimal" placeholder="Pesos de este pago" autocomplete="off">'}
+      <span class="abono-cobra"></span>
+      ${primera ? '' : '<button type="button" class="arqueo-quitar" title="Quitar este método"><i data-lucide="x"></i></button>'}
+      <input type="text" class="abono-ref" inputmode="numeric" placeholder="Últimos 4 dígitos de la referencia (obligatorio)" autocomplete="off" style="display:none;">
+      ${primera ? '' : '<div class="monto-ayuda"></div>'}`;
+    document.getElementById('abono-metodos').appendChild(fila);
+    fila.querySelector('select').onchange = pintar;
+    fila.querySelector('.abono-ref').oninput = (e) => e.target.classList.remove('input-error');
+    if (!primera) {
+      conAyudaMonto(fila.querySelector('.abono-pesos-input'), 'COP', fila.querySelector('.monto-ayuda'), pintar);
+      fila.querySelector('.arqueo-quitar').onclick = () => { fila.remove(); pintar(); };
+      fila.querySelector('.abono-pesos-input').focus();
+    }
+    lucide.createIcons();
+    pintar();
+  }
+
+  function pintar() {
+    const total = totalAbono();
+    document.getElementById('abono-total').textContent = fmtMontoMoneda(total, 'COP');
+    if (confirmadoFavor && confirmadoFavor !== total) { // cambió el monto: hay que confirmar otra vez
+      confirmadoFavor = 0;
+      document.getElementById('abono-favor').style.display = 'none';
+      DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="check"></i> Registrar abono';
+      lucide.createIcons();
+    }
+    const pagos = leerPagos();
+    filas().forEach((f, i) => {
+      const p = pagos[i];
+      if (i === 0) f.querySelector('.abono-metodo-pesos').textContent = fmtMontoMoneda(Math.max(0, p.cop), 'COP');
+      const cobra = p.cop > 0 ? cobrarEnMoneda(p.cop, p.moneda) : null;
+      f.querySelector('.abono-cobra').innerHTML = cobra ? `→ Cobra <strong>${cobra.texto}</strong>` : '';
+      f.querySelector('.abono-ref').style.display = REF_OBLIGATORIA.includes(p.metodo) ? '' : 'none';
+    });
+    const aviso = document.getElementById('abono-aviso');
+    if (pagos.length && pagos[0].cop < -0.5) {
+      aviso.textContent = '⚠️ Los otros métodos suman más que el total del abono.';
+      aviso.style.display = '';
+    } else aviso.style.display = 'none';
+  }
+
+  checks().forEach(c => { c.onchange = () => { modoOtro = false; document.getElementById('abono-otro-wrap').style.display = 'none'; pintar(); }; });
+  document.getElementById('abono-todo')?.addEventListener('click', () => {
+    modoOtro = false;
+    document.getElementById('abono-otro-wrap').style.display = 'none';
+    checks().forEach(c => { c.checked = true; });
+    pintar();
+  });
+  document.getElementById('abono-otro').onclick = () => {
+    modoOtro = true;
+    checks().forEach(c => { c.checked = false; });
+    document.getElementById('abono-otro-wrap').style.display = '';
+    document.getElementById('abono-otro-monto').focus();
+    pintar();
+  };
+  agregarFilaMetodo(true); // primero la fila del método: la ayuda de montos ya recalcula al montarse
+  conAyudaMonto(document.getElementById('abono-otro-monto'), 'COP', document.getElementById('abono-otro-ayuda'), pintar);
+  document.getElementById('abono-mas-metodo').onclick = () => agregarFilaMetodo(false);
+  lucide.createIcons();
 }
 window.showAbonoModal = showAbonoModal;
+
+// Ver el recibo de un abono (lo mismo que le llegó al cliente por WhatsApp) y reenviarlo
+window.verReciboAbono = async function(abonoId) {
+  try {
+    const res = await fetch(`/api/abonos/${abonoId}/recibo`);
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || 'No se pudo cargar el recibo.');
+    const tel = String(r.telefono || '').replace(/\D/g, '');
+    openGenericModal('Recibo del abono', `
+      <pre class="recibo-texto">${escHtml(r.texto)}</pre>
+      <p class="text-muted" style="font-size:0.8rem; margin-top:8px;">${tel.length >= 10 ? `Se envía por WhatsApp al ${escHtml(r.telefono)}.` : 'El cliente no tiene teléfono: agrégalo con Editar para poder enviarle el recibo.'}</p>`,
+      async () => {
+        if (tel.length < 10) { showToast('El cliente no tiene teléfono.', 'warning'); return; }
+        DOM.btnSubmitGeneric.disabled = true;
+        try {
+          const env = await fetch(`/api/abonos/${abonoId}/recibo`, { method: 'POST' }).then(x => x.json());
+          const txt = { enviando: 'Recibo enviado por WhatsApp.', sin_telefono: 'El cliente no tiene teléfono.', sin_whatsapp: 'WhatsApp no está conectado: no se pudo enviar.' }[env.estado] || (env.error || 'No se pudo enviar.');
+          showToast(txt, env.estado === 'enviando' ? 'success' : 'warning');
+          if (env.estado === 'enviando') closeGenericModal();
+        } finally { DOM.btnSubmitGeneric.disabled = false; }
+      });
+    DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="send"></i> Reenviar por WhatsApp';
+    lucide.createIcons();
+  } catch (e) {
+    showToast(e.message, 'danger');
+  }
+};
 
 // ============================================
 // 13. FUNCIONES AUXILIARES
@@ -5554,7 +5787,7 @@ async function loadCierresAdmin() {
           <div style="display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap;">
             ${(c.turnos || []).map(t => `
               <button class="action-btn" style="padding:5px 10px; font-size:12px;" onclick="verTicketTurno(${t.id}, '${c.fecha}')" title="Ticket del turno ${escHtml(t.turno)} de ${escHtml(t.cajero)} (${escHtml(t.hora_apertura || '—')} a ${escHtml(t.hora_cierre || '—')})">
-                <i data-lucide="receipt"></i> ${escHtml(t.turno)} · ${escHtml(t.cajero)}
+                <i data-lucide="receipt"></i> ${escHtml(t.turno)} · ${escHtml(t.cajero)}${t.revisado ? ' <span title="Revisado">✓</span>' : ''}
               </button>`).join('')}
             <button class="action-btn" style="padding:5px 10px; font-size:12px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color:white; border:none;" onclick="verTicketCierre(${idx})" title="Ticket consolidado del día">
               <i data-lucide="calendar-check"></i> Día
@@ -5740,13 +5973,13 @@ window.verTicketTurno = async function(turnoId, fecha) {
           <div class="ctd-declare-cell"><span class="ctd-declare-label">Declarado Abonos</span><strong class="ctd-mono">${hayDesglose ? '$' + fmt(d.declarado_abonos_cop) : '—'}</strong></div>
           <div class="ctd-declare-cell"><span class="ctd-declare-label">Diferencia Abonos</span><strong class="ctd-mono" style="color:${colorDiff(d.diferencia_abonos_cop)}">${fmtDiff(d.diferencia_abonos_cop)}</strong></div>
         </div>
-        ${hayDesglose ? '' : '<div class="ctd-row" style="font-size:12px;"><span class="text-muted">Turno cerrado antes de guardar el desglose ventas/abonos: solo hay total.</span></div>'}
-        <div class="ctd-foot-row ctd-foot-total"><span><i data-lucide="wallet"></i> Declarado Total (COP)</span><strong class="ctd-mono">$${fmt(d.declarado_cop)}</strong></div>
+        ${hayDesglose ? '' : '<div class="ctd-row" style="font-size:12px;"><span class="text-muted">Turno cerrado antes de guardar el desglose ventas/abonos: solo hay total.</span></div>'}        <div class="ctd-foot-row ctd-foot-total"><span><i data-lucide="wallet"></i> Declarado Total (COP)</span><strong class="ctd-mono">$${fmt(d.declarado_cop)}</strong></div>
         <div class="ctd-foot-row ctd-arqueo-final"><span><i data-lucide="scale"></i> Diferencia Total de Caja</span><strong class="ctd-mono" style="color:${colorDiff(d.diferencia_caja)}">${fmtDiff(d.diferencia_caja)}</strong></div>
       </section>`;
 
     const overlay = document.getElementById('cierre-turno-overlay');
     document.getElementById('btn-turno-cerrar').onclick = () => overlay.classList.remove('open');
+    document.getElementById('btn-turno-revisar').onclick = () => { overlay.classList.remove('open'); abrirRevisionCierre(turnoId); };
     document.getElementById('btn-turno-imprimir').onclick = () => imprimirTicket(document.getElementById('turno-ticket-contenido'));
     document.getElementById('btn-turno-ver-dia').onclick = () => { overlay.classList.remove('open'); loadCierreDia(fecha); };
     overlay.classList.add('open');
@@ -7033,8 +7266,10 @@ window.deleteInsumo = async function(id) {
     showToast('Error de red', 'danger');
   }
 };
-window.eliminarAbono = async function(id) {
-  if (!confirm('¿Está seguro de que desea eliminar este abono? El saldo del cliente será revertido.')) return;
+window.eliminarAbono = async function(id, esDeuda = false) {
+  if (!confirm(esDeuda
+    ? '¿Borrar esta deuda anotada a mano? Se le quita ese monto a lo que debe el cliente.'
+    : '¿Está seguro de que desea eliminar este abono? El saldo del cliente será revertido.')) return;
   const adminPass = prompt('Ingrese contraseña de administrador:');
   if (!adminPass) return;
   
@@ -8056,7 +8291,11 @@ function leerMonto(txt) {
   let s = String(txt ?? '').trim().replace(/[^\d.,]/g, '');
   if (!s) return 0;
   if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');      // 3.226,45 o 3226,45
-  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');  // 1.250.000
+  else if ((s.match(/\./g) || []).length > 1) {                           // 1.250.000 o 4.838.71
+    const partes = s.split('.');
+    const ultima = partes.pop();
+    s = partes.join('') + (ultima.length <= 2 ? '.' : '') + ultima;       // ".71" al final = céntimos
+  }
   else if (/\.\d{3}$/.test(s)) s = s.replace('.', '');                   // 50.000 = cincuenta mil
   const n = parseFloat(s);
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
@@ -8092,14 +8331,19 @@ function fmtMontoMoneda(v, moneda) {
 }
 
 function montoEnPalabras(v, moneda) {
-  if (moneda === 'VES' || !v) return '';
+  if (!v) return '';
   const entero = Math.floor(v), cents = Math.round((v - entero) * 100);
   if (moneda === 'COP') return `${numeroEnLetras(entero)} pesos`;
+  if (moneda === 'VES') return `${numeroEnLetras(entero)} bolívar${entero === 1 ? '' : 'es'}${cents ? ` con ${cents} céntimos` : ''}`;
   return `${numeroEnLetras(entero)} dólar${entero === 1 ? '' : 'es'}${cents ? ` con ${cents} centavos` : ''}`;
 }
 
-// Le pone a un campo de monto la ayuda visual: monto con puntos, en palabras y el aviso de ceros.
-// alCambiar(valor) se llama con el número leído cada vez que cambia.
+// Un solo monto así de alto es raro (el Pago Móvil más grande hasta hoy fue de Bs 14.193 y el
+// Binance de US$24): casi siempre es que se olvidó la coma de los céntimos (483871 por 4.838,71).
+const MONTO_RARO = { VES: 50000, USD: 200 };
+
+// Le pone a un campo de monto la ayuda visual: monto con puntos, en palabras y el aviso de ceros
+// (o de coma olvidada). alCambiar(valor) se llama con el número leído cada vez que cambia.
 function conAyudaMonto(input, moneda, ayuda, alCambiar) {
   if (!input || !ayuda) return;
   const pintar = () => {
@@ -8108,11 +8352,15 @@ function conAyudaMonto(input, moneda, ayuda, alCambiar) {
     let html = v ? `<span class="monto-eco">= ${fmtMontoMoneda(v, moneda)}</span>${palabras ? ` <span class="monto-palabras">(${palabras})</span>` : ''}` : '';
     if (moneda === 'COP' && v > 0 && v < 1000) {
       html += `<div class="monto-aviso">⚠️ ¿Escribiste ${fmtMontoMoneda(v, 'COP')} pesos? El billete más pequeño es de $1.000.
-        <button type="button" class="action-btn btn-mini monto-corregir">Sí, son ${fmtMontoMoneda(v * 1000, 'COP')}</button></div>`;
+        <button type="button" class="action-btn btn-mini monto-corregir" data-valor="${v * 1000}">Sí, son ${fmtMontoMoneda(v * 1000, 'COP')}</button></div>`;
+    } else if (MONTO_RARO[moneda] && v >= MONTO_RARO[moneda]) {
+      const conComa = Number.isInteger(v) ? v / 100 : null;
+      html += `<div class="monto-aviso">⚠️ ¿${fmtMontoMoneda(v, moneda)}? Es una cifra muy alta. ¿Se te olvidó la coma de los ${moneda === 'VES' ? 'céntimos' : 'centavos'}?
+        ${conComa ? `<button type="button" class="action-btn btn-mini monto-corregir" data-valor="${conComa}">Sí, son ${fmtMontoMoneda(conComa, moneda)}</button>` : ''}</div>`;
     }
     ayuda.innerHTML = html;
     const fix = ayuda.querySelector('.monto-corregir');
-    if (fix) fix.onclick = () => { input.value = (v * 1000).toLocaleString('de-DE'); pintar(); };
+    if (fix) fix.onclick = () => { input.value = Number(fix.dataset.valor).toLocaleString('de-DE', { maximumFractionDigits: 2 }); pintar(); };
     if (alCambiar) alCambiar(v);
   };
   input.oninput = pintar;
@@ -8292,3 +8540,220 @@ function htmlDetalleDeclarado(det) {
       ${aviso}
     </section>`;
 }
+
+// ============================================
+// DEUDAS POR ANTIGÜEDAD: quién debe y desde cuándo (cada compra cuenta desde su día)
+// ============================================
+async function loadAntiguedad() {
+  const tbody = document.getElementById('tbody-antiguedad');
+  const tramosBox = document.getElementById('antiguedad-tramos');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="6" class="loading-cell">Cargando…</td></tr>';
+  try {
+    const res = await fetch('/api/clientes/antiguedad');
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'No se pudo cargar.');
+    const color = (dias) => dias === null ? 'antig-vieja' : dias > 60 ? 'antig-vieja' : dias > 30 ? 'antig-media' : dias > 15 ? 'antig-alerta' : 'antig-ok';
+    tramosBox.innerHTML = d.tramos.map((x, i) => (i === 4 && !x.compras) ? '' : `
+      <div class="antig-tramo antig-t${i}">
+        <span>${escHtml(x.nombre)}</span>
+        <strong>${fmtMontoMoneda(x.total, 'COP')}</strong>
+        <small>${x.compras} compra${x.compras === 1 ? '' : 's'}</small>
+      </div>`).join('');
+    tbody.innerHTML = d.clientes.length ? d.clientes.map(c => `
+      <tr>
+        <td><strong>${escHtml(c.nombre)}</strong>${c.telefono ? `<br><small class="text-muted">${escHtml(c.telefono)}</small>` : ''}</td>
+        <td class="font-outfit">${fmtMontoMoneda(c.debe, 'COP')}</td>
+        <td>${escHtml(c.desde_txt || '—')}</td>
+        <td><span class="antig-dias ${color(c.dias)}">${c.dias === null ? 'Antes' : c.dias + ' días'}</span></td>
+        <td>${c.compras}</td>
+        <td><button class="table-btn btn-detail" onclick="verClienteDesdeAntiguedad(${c.id})"><i data-lucide="eye" style="width:12px; height:12px;"></i> Ver</button></td>
+      </tr>`).join('') : '<tr><td colspan="6" class="loading-cell">Nadie debe nada. 🎉</td></tr>';
+    lucide.createIcons();
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" class="loading-cell">${escHtml(e.message)}</td></tr>`;
+  }
+}
+window.verClienteDesdeAntiguedad = function(id) {
+  document.querySelector('[data-cred-tab="clientes"]')?.click();
+  loadClientDetail(id);
+  setTimeout(() => document.getElementById('client-detail-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
+};
+document.getElementById('btn-antiguedad-cargar')?.addEventListener('click', loadAntiguedad);
+
+// ============================================
+// ERRORES DE CIERRE POR CAJERO
+// ============================================
+async function loadErroresCierre() {
+  const tbody = document.getElementById('tbody-errores');
+  const desdeEl = document.getElementById('errores-desde');
+  const hastaEl = document.getElementById('errores-hasta');
+  if (!tbody) return;
+  const q = new URLSearchParams();
+  if (desdeEl.value) q.set('desde', desdeEl.value);
+  if (hastaEl.value) q.set('hasta', hastaEl.value);
+  tbody.innerHTML = '<tr><td colspan="9" class="loading-cell">Cargando…</td></tr>';
+  try {
+    const res = await fetch('/api/reportes/errores-cierre?' + q.toString());
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'No se pudo cargar.');
+    desdeEl.value = d.desde;
+    hastaEl.value = d.hasta;
+    if (!d.cajeros.length) { tbody.innerHTML = '<tr><td colspan="9" class="loading-cell">No hay cierres en esas fechas.</td></tr>'; return; }
+    tbody.innerHTML = d.cajeros.map((c, i) => `
+      <tr class="errores-fila" onclick="document.getElementById('errores-det-${i}').classList.toggle('abierto')">
+        <td><strong>${escHtml(c.cajero)}</strong></td>
+        <td>${c.cierres}</td>
+        <td><span class="antig-dias ${c.porcentaje_error >= 30 ? 'antig-vieja' : c.porcentaje_error >= 15 ? 'antig-media' : 'antig-ok'}">${c.con_diferencia} (${c.porcentaje_error}%)</span></td>
+        <td class="font-outfit" style="color:var(--danger)">${c.faltante ? '-' + fmtMontoMoneda(c.faltante, 'COP') : '—'}</td>
+        <td class="font-outfit" style="color:var(--warning)">${c.sobrante ? '+' + fmtMontoMoneda(c.sobrante, 'COP') : '—'}</td>
+        <td>${c.avisos}</td>
+        <td>${c.fondo_incompleto}</td>
+        <td>${c.nevera_con_diferencia}</td>
+        <td>${c.metodos.length ? c.metodos.slice(0, 3).map(m => `${escHtml(m.metodo)} (${m.veces})`).join(', ') : '—'}</td>
+      </tr>
+      <tr class="errores-detalle" id="errores-det-${i}"><td colspan="9">${
+        c.turnos.filter(x => x.problema).map(x => `
+          <div class="errores-turno">
+            <span>${escHtml(x.fecha)} · ${escHtml(x.turno || '')}</span>
+            <span class="font-outfit" style="color:${x.diferencia < 0 ? 'var(--danger)' : 'var(--warning)'}">${Math.abs(x.diferencia) >= d.umbral ? (x.diferencia < 0 ? '-' : '+') + fmtMontoMoneda(Math.abs(x.diferencia), 'COP') : 'caja cuadró'}</span>
+            <span class="text-muted">${x.avisos.length ? 'Avisó: ' + escHtml(x.avisos.join(', ')) : ''}${x.fondo_completo ? '' : ' · Fondo incompleto'}</span>
+            <span style="display:flex; gap:6px;"><button class="table-btn btn-detail" onclick="event.stopPropagation(); verTicketTurno(${x.id}, '${x.fecha}')">Ver ticket</button>
+            <button class="table-btn" style="background:var(--warning); color:#000;" onclick="event.stopPropagation(); abrirRevisionCierre(${x.id})">Revisar</button></span>
+          </div>`).join('') || '<span class="text-muted">Sin turnos con problemas.</span>'
+      }</td></tr>`).join('');
+    lucide.createIcons();
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="9" class="loading-cell">${escHtml(e.message)}</td></tr>`;
+  }
+}
+document.getElementById('btn-errores-cargar')?.addEventListener('click', loadErroresCierre);
+
+// ============================================
+// REVISIÓN DEL CIERRE (administrador): qué pasó de verdad en un cierre que no cuadró
+// ============================================
+const RESULTADOS_REVISION = [
+  { valor: 'cuadra', texto: '✅ Cuadra (no pasó nada)' },
+  { valor: 'error_cajero', texto: '✏️ Error al escribir del cajero (la plata está completa)' },
+  { valor: 'faltante_real', texto: '🔴 Faltante real' },
+  { valor: 'sobrante', texto: '🟡 Sobrante real' },
+  { valor: 'pendiente', texto: '⏳ Pendiente (falta averiguar)' }
+];
+const ESTADO_ANOTADO = {
+  ok: ['✓', 'rev-chip-ok', 'está en el sistema'],
+  coma: ['⚠️', 'rev-chip-error', 'olvidó la coma'],
+  ceros: ['⚠️', 'rev-chip-error', 'faltan ceros'],
+  suma: ['➕', 'rev-chip-info', 'suma de 2 pagos'],
+  repetido: ['⚠️', 'rev-chip-error', 'anotado 2 veces'],
+  sin_registrar: ['❓', 'rev-chip-alerta', 'no está en el sistema'],
+  total: ['', 'rev-chip-info', 'total']
+};
+const fmtRev = (v, moneda) => fmtMontoMoneda(Math.abs(Number(v) || 0), moneda);
+
+window.abrirRevisionCierre = async function(turnoId) {
+  const overlay = document.getElementById('revision-overlay');
+  const cont = document.getElementById('revision-contenido');
+  cont.innerHTML = '<p class="loading-cell">Revisando el cierre…</p>';
+  overlay.classList.add('open');
+  try {
+    const res = await fetch(`/api/admin/cierres/turno/${turnoId}/revision`);
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'No se pudo revisar el cierre.');
+    const t = d.turno;
+    const rev = d.revision || {};
+    const vistos = new Set(rev.vistos || []);
+    const nivel = { error: ['rev-h-error', '⚠️'], alerta: ['rev-h-alerta', '🔴'], info: ['rev-h-info', 'ℹ️'], ok: ['rev-h-ok', ''] };
+
+    const hallazgos = d.hallazgos.map(h => `<div class="rev-h ${nivel[h.nivel]?.[0] || 'rev-h-info'}">${nivel[h.nivel]?.[1] || ''} ${escHtml(h.texto)}</div>`).join('');
+    const tabla = d.metodos.map(m => `
+      <tr>
+        <td><strong>${escHtml(m.nombre)}</strong></td>
+        <td class="font-outfit">${fmtRev(m.sistema, m.moneda)}${m.sistema_abonos ? `<br><small class="text-muted">ventas ${fmtRev(m.sistema_ventas, m.moneda)} · abonos ${fmtRev(m.sistema_abonos, m.moneda)}</small>` : ''}</td>
+        <td class="font-outfit">${fmtRev(m.cajero, m.moneda)}${m.cajero_abonos ? `<br><small class="text-muted">ventas ${fmtRev(m.cajero_ventas, m.moneda)} · abonos ${fmtRev(m.cajero_abonos, m.moneda)}</small>` : ''}</td>
+        <td class="font-outfit" style="font-weight:700; color:${m.cuadra ? 'var(--success)' : m.diferencia < 0 ? 'var(--danger)' : 'var(--warning)'}">${m.cuadra ? '✅ cuadra' : `${m.diferencia < 0 ? 'faltan' : 'sobran'} ${fmtRev(m.diferencia, m.moneda)}`}</td>
+      </tr>`).join('');
+
+    const grupos = [...d.metodos.map(m => ({ metodo: m.metodo, nombre: m.nombre, moneda: m.moneda })), { metodo: null, nombre: 'Método que no corresponde a la moneda', moneda: null }]
+      .map(g => {
+        const pagos = d.pagos.filter(p => p.metodo === g.metodo);
+        const anot = g.metodo ? (d.anotados[g.metodo] || []) : [];
+        if (!pagos.length && !anot.length) return '';
+        const filas = pagos.map(p => `
+          <label class="rev-pago ${p.emparejado || !anot.length ? '' : 'rev-pago-falta'}">
+            <input type="checkbox" class="rev-visto" value="${p.clave}" ${vistos.has(p.clave) ? 'checked' : ''}>
+            <span class="rev-pago-hora">${escHtml(p.hora || '')}</span>
+            <span class="rev-pago-tipo">${p.tipo === 'abono' ? 'Abono' : 'Venta'}</span>
+            <span class="rev-pago-det">${escHtml(p.detalle)}${p.metodo ? '' : ` <small>(${escHtml(p.metodo_registrado)} en ${escHtml(p.moneda)})</small>`}</span>
+            <span class="rev-pago-monto font-outfit">${fmtRev(p.monto, p.moneda)}${p.referencia ? `<small> · Ref. ${escHtml(p.referencia)}</small>` : ''}</span>
+            <span class="rev-pago-estado">${!anot.length ? '' : p.emparejado ? '✓ anotado' : '✗ no lo anotó'}</span>
+          </label>`).join('');
+        const chips = anot.map(a => {
+          const [ic, cls, txt] = ESTADO_ANOTADO[a.estado] || ['', 'rev-chip-info', ''];
+          return `<span class="rev-chip ${cls}">${fmtRev(a.monto, g.moneda)}${a.seccion === 'abonos' ? ' (abono)' : ''} ${ic} <small>${txt}</small></span>`;
+        }).join('');
+        return `
+          <div class="rev-grupo">
+            <div class="rev-grupo-titulo">${escHtml(g.nombre)}</div>
+            ${pagos.length ? filas : '<p class="text-muted" style="font-size:0.8rem;">No hay pagos de este método en el sistema.</p>'}
+            ${anot.length ? `<div class="rev-anotado"><span class="text-muted">El cajero escribió:</span> ${chips}</div>` : ''}
+          </div>`;
+      }).join('');
+
+    cont.innerHTML = `
+      <div class="rev-cabecera">
+        <strong>Turno ${escHtml(t.turno || '')} · ${escHtml(t.cajero)}</strong>
+        <span>${escHtml(t.fecha_txt)} · ${escHtml(t.hora_apertura || '—')} a ${escHtml(t.hora_cierre || '—')}</span>
+        <span>Fondo ${fmtRev(t.fondo_cop, 'COP')} + ${fmtRev(t.fondo_usd, 'USD')} · ${t.fondo_completo ? 'completo' : '<b style="color:var(--danger)">incompleto</b>'}</span>
+        ${d.revision ? `<span class="rev-ya">Revisado por ${escHtml(rev.por || '')} · ${escHtml((RESULTADOS_REVISION.find(r => r.valor === rev.resultado) || {}).texto || '')}</span>` : ''}
+      </div>
+
+      <h3 class="rev-titulo">🔎 Qué pasó</h3>
+      <div class="rev-hallazgos">${hallazgos}</div>
+
+      <h3 class="rev-titulo">💳 Por método</h3>
+      <div class="data-table-wrapper"><table class="data-table rev-tabla">
+        <thead><tr><th>Método</th><th>Sistema</th><th>Cajero</th><th>Resultado</th></tr></thead>
+        <tbody>${tabla || '<tr><td colspan="4" class="loading-cell">Sin pagos en este turno.</td></tr>'}</tbody>
+      </table></div>
+
+      <h3 class="rev-titulo">🧾 Pagos del turno</h3>
+      <p class="text-muted" style="font-size:0.8rem; margin:0 0 8px;">Abre la app del banco y marca cada pago cuando lo veas ahí. Lo marcado se guarda con la revisión.</p>
+      ${grupos || '<p class="text-muted">No hubo pagos.</p>'}
+
+      <h3 class="rev-titulo">📝 Resultado de la revisión</h3>
+      <div class="rev-resultado">
+        ${RESULTADOS_REVISION.map(r => `<label class="rev-opcion"><input type="radio" name="rev-resultado" value="${r.valor}" ${rev.resultado === r.valor ? 'checked' : ''}> ${r.texto}</label>`).join('')}
+        <div id="rev-monto-wrap" class="form-group" style="display:${['faltante_real', 'sobrante'].includes(rev.resultado) ? '' : 'none'};">
+          <label>¿Cuánto faltó o sobró de verdad? (pesos)</label>
+          <input type="text" id="rev-monto" inputmode="decimal" value="${rev.monto_real ? Number(rev.monto_real).toLocaleString('de-DE') : ''}" placeholder="Ej: 22.000">
+        </div>
+        <div class="form-group"><label>Nota</label><textarea id="rev-nota" rows="2" placeholder="Ej: Se habló con Hennelyn; los $22.000 se usaron para comprar hielo.">${escHtml(rev.nota || '')}</textarea></div>
+      </div>`;
+
+    cont.querySelectorAll('input[name="rev-resultado"]').forEach(r => {
+      r.onchange = () => { document.getElementById('rev-monto-wrap').style.display = ['faltante_real', 'sobrante'].includes(r.value) ? '' : 'none'; };
+    });
+    const cerrar = () => overlay.classList.remove('open');
+    document.getElementById('btn-revision-cerrar-x').onclick = cerrar;
+    document.getElementById('btn-revision-cancelar').onclick = cerrar;
+    document.getElementById('btn-revision-guardar').onclick = async () => {
+      const resultado = cont.querySelector('input[name="rev-resultado"]:checked')?.value;
+      if (!resultado) { showToast('Elige el resultado de la revisión.', 'warning'); return; }
+      const body = {
+        resultado,
+        monto_real: leerMonto(document.getElementById('rev-monto').value),
+        nota: document.getElementById('rev-nota').value,
+        vistos: [...cont.querySelectorAll('.rev-visto:checked')].map(c => c.value)
+      };
+      const r = await fetch(`/api/admin/cierres/turno/${turnoId}/revision`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const out = await r.json();
+      if (!r.ok) { showToast(out.error || 'No se pudo guardar.', 'danger'); return; }
+      showToast('Revisión guardada.', 'success');
+      cerrar();
+      if (typeof loadCierresAdmin === 'function' && document.getElementById('view-cierres')?.classList.contains('active')) loadCierresAdmin();
+    };
+    lucide.createIcons();
+  } catch (e) {
+    cont.innerHTML = `<p class="loading-cell">${escHtml(e.message)}</p>`;
+  }
+};

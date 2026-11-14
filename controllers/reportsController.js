@@ -596,3 +596,66 @@ export async function historialVentas(req, res) {
     return res.status(500).json({ error: 'Error al consultar historial de ventas.', detalle: error.message });
   }
 }
+
+// GET /api/reportes/errores-cierre?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+// Errores de cierre por cajero: cuántos cierres tuvo, en cuántos no cuadró la caja, cuánto faltó o
+// sobró, cuántas veces el sistema le avisó antes de cerrar y en qué métodos se equivoca más.
+const UMBRAL_DIFERENCIA_CIERRE = 1000; // menos de $1.000 de diferencia se toma como redondeo
+export async function erroresCierre(req, res) {
+  try {
+    const hoy = localDate();
+    const hace30 = new Date(Date.parse(hoy + 'T00:00:00Z') - 29 * 86400000).toISOString().slice(0, 10);
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || '') ? req.query.desde : hace30;
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || '') ? req.query.hasta : hoy;
+    const sesiones = await db.query(`
+      SELECT s.id, s.turno, s.nombre_cajero, s.fecha_apertura, s.diferencia_caja, s.fondo_completo, s.detalle_declarado,
+             ${dateExpr('s.fecha_apertura')} AS dia,
+             (SELECT COALESCE(MAX(cn.items_con_diferencia), 0) FROM conteos_nevera cn WHERE cn.sesion_caja_id = s.id) AS nevera_dif
+      FROM sesiones_caja s
+      WHERE s.estado = 'Cerrada' AND ${dateExpr('s.fecha_apertura')} >= $1 AND ${dateExpr('s.fecha_apertura')} <= $2
+      ORDER BY s.fecha_apertura DESC`, [desde, hasta]);
+
+    const porCajero = new Map();
+    for (const s of sesiones) {
+      const nombre = String(s.nombre_cajero || 'Sin nombre').trim();
+      if (!porCajero.has(nombre)) {
+        porCajero.set(nombre, { cajero: nombre, cierres: 0, con_diferencia: 0, faltante: 0, sobrante: 0, avisos: 0, fondo_incompleto: 0, nevera_con_diferencia: 0, metodos: {}, turnos: [] });
+      }
+      const c = porCajero.get(nombre);
+      const dif = parseFloat(s.diferencia_caja) || 0;
+      let det = null;
+      try { det = s.detalle_declarado ? JSON.parse(s.detalle_declarado) : null; } catch (e) { det = null; }
+      const noCuadraba = Array.isArray(det?.no_cuadraba) ? det.no_cuadraba : [];
+      const fondoOk = [1, true, '1', 't'].includes(s.fondo_completo);
+      c.cierres++;
+      if (Math.abs(dif) >= UMBRAL_DIFERENCIA_CIERRE) {
+        c.con_diferencia++;
+        if (dif < 0) c.faltante += -dif; else c.sobrante += dif;
+      }
+      if (noCuadraba.length) c.avisos++;
+      noCuadraba.forEach(r => {
+        const k = r.metodo + (r.seccion === 'abonos' ? ' (abonos)' : '');
+        c.metodos[k] = (c.metodos[k] || 0) + 1;
+      });
+      if (!fondoOk) c.fondo_incompleto++;
+      if ((parseInt(s.nevera_dif, 10) || 0) > 0) c.nevera_con_diferencia++;
+      const dia = s.dia instanceof Date ? s.dia.toISOString().slice(0, 10) : String(s.dia).slice(0, 10);
+      c.turnos.push({
+        id: s.id, fecha: dia, turno: s.turno, diferencia: Math.round(dif),
+        problema: Math.abs(dif) >= UMBRAL_DIFERENCIA_CIERRE || noCuadraba.length > 0 || !fondoOk,
+        avisos: noCuadraba.map(r => r.metodo + (r.seccion === 'abonos' ? ' (abonos)' : '')), fondo_completo: fondoOk
+      });
+    }
+    const cajeros = [...porCajero.values()].map(c => ({
+      ...c,
+      faltante: Math.round(c.faltante),
+      sobrante: Math.round(c.sobrante),
+      porcentaje_error: c.cierres ? Math.round((c.con_diferencia / c.cierres) * 100) : 0,
+      metodos: Object.entries(c.metodos).sort((a, b) => b[1] - a[1]).map(([metodo, veces]) => ({ metodo, veces }))
+    })).sort((a, b) => b.porcentaje_error - a.porcentaje_error || b.faltante - a.faltante);
+    return res.json({ desde, hasta, umbral: UMBRAL_DIFERENCIA_CIERRE, cajeros });
+  } catch (error) {
+    console.error('Error en el reporte de errores de cierre:', error);
+    return res.status(500).json({ error: 'Error al armar el reporte de errores de cierre.' });
+  }
+}

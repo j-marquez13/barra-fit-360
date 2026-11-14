@@ -5,11 +5,12 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { processSale, anularVenta } from './controllers/salesController.js';
-import { createClient, getClients, getClientDetails, processAbono, registrarDeuda, deleteAbono, updateClient } from './controllers/creditController.js';
+import { createClient, getClients, getClientDetails, processAbono, getPendientesCliente, getReciboAbono, reenviarReciboAbono, antiguedadDeudas, registrarDeuda, deleteAbono, updateClient } from './controllers/creditController.js';
 import { getInsumos, createInsumo, updateInsumo, restockInsumo, getMermas, createMerma, toggleMermaGanancia, getProductos, createProducto, updateProducto, deleteProducto, deleteInsumo, getValorizacionInventario, getOrdenCompra, confirmarOrdenCompra, listarOrdenesCompra, getOrdenCompraDetalle, recibirOrdenCompra, borrarOrdenCompra, getProductoReceta, getRecetasBase, createRecetaBase, updateRecetaBase, deleteRecetaBase, toggleRecetaBaseBatido } from './controllers/inventoryController.js';
-import { cierreDiario, cierreSemanal, cierreRango, historialVentas } from './controllers/reportsController.js';
+import { cierreDiario, cierreSemanal, cierreRango, historialVentas, erroresCierre } from './controllers/reportsController.js';
 import { listarGastos, registrarGasto } from './controllers/expensesController.js';
 import { estadoCaja, abrirCaja, cerrarCaja, cierreDia, listarCierresAdmin, ticketTurnoAdmin, verificarArqueo } from './controllers/cashierController.js';
+import { revisionCierre, guardarRevisionCierre } from './controllers/revisionController.js';
 import { getSaldos, transferirFondos, getResumen, getMovimientos, registrarAjuste } from './controllers/treasuryController.js';
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
@@ -185,9 +186,13 @@ app.post('/api/ventas/:id/anular', anularVenta);
 app.get('/api/clientes', getClients);
 app.post('/api/clientes', requirePermiso('pos', 'credito'), createClient);
 app.put('/api/clientes/:id', credito, updateClient);
+app.get('/api/clientes/antiguedad', credito, antiguedadDeudas);
 app.get('/api/clientes/:id', getClientDetails);
+app.get('/api/clientes/:id/pendientes', credito, getPendientesCliente);
 app.post('/api/abonos', credito, processAbono);
 app.delete('/api/abonos/:id', credito, deleteAbono);
+app.get('/api/abonos/:id/recibo', credito, getReciboAbono);
+app.post('/api/abonos/:id/recibo', credito, reenviarReciboAbono);
 app.post('/api/clientes/:id/deuda', credito, registrarDeuda);
 
 // ============================================
@@ -197,6 +202,7 @@ app.get('/api/reportes/cierre-diario', reportes, cierreDiario);
 app.get('/api/reportes/cierre-semanal', reportes, cierreSemanal);
 app.get('/api/reportes/cierre-rango', reportes, cierreRango);
 app.get('/api/reportes/ventas', reportes, historialVentas);
+app.get('/api/reportes/errores-cierre', reportes, erroresCierre);
 app.get('/api/reportes/inventario-mes', reportes, reporteInventarioMes);
 
 // ============================================
@@ -228,6 +234,8 @@ app.post('/api/inventario-mensual', requiereAutorizacionInventario, guardarInven
 // Histórico de cierres diarios (solo administrador)
 app.get('/api/admin/cierres', requireAdmin, listarCierresAdmin);
 app.get('/api/admin/cierres/turno/:id', requireAdmin, ticketTurnoAdmin);
+app.get('/api/admin/cierres/turno/:id/revision', requireAdmin, revisionCierre);
+app.post('/api/admin/cierres/turno/:id/revision', requireAdmin, guardarRevisionCierre);
 
 // Revisión de los conteos de nevera y cierre de inventario mensual (registros separados)
 app.get('/api/admin/conteos-nevera', requireAdmin, listarConteosNevera);
@@ -601,6 +609,7 @@ app.post('/api/reset-sistema', requireAdmin, async (req, res) => {
   try {
     await db.transaction(async (tx) => {
       // 1. Eliminar pagos de abonos
+      try { await tx.execute('DELETE FROM abonos_aplicaciones'); } catch (e) { /* tabla nueva */ }
       await tx.execute('DELETE FROM pagos_abonos');
       // 2. Eliminar abonos de crédito
       await tx.execute('DELETE FROM abonos_credito');

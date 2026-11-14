@@ -56,5 +56,14 @@ check('sin caja abierta no hay revisión', r.status === 400, r);
 
 // Dejar una caja abierta para revisar la interfaz
 await api('POST', '/api/caja/abrir', { fondo_inicial_cop: 100000, fondo_inicial_usd: 20, turno: 'Tarde' }, t);
+
+// Un abono no puede mezclar método y moneda ("Efectivo COP" en dólares descuadra el cierre y la tesorería)
+const clis = (await api('GET', '/api/clientes', null, t)).data;
+r = await api('POST', '/api/abonos', { cliente_id: clis[0].id, pagos: [{ metodo_pago: 'Efectivo COP', moneda: 'USD', monto_original: 5 }], tasas: { USD: 4000, VES: 100 } }, t);
+check('abono "Efectivo COP" en USD se rechaza', r.status === 400 && /va en COP/.test(r.data && r.data.error), r);
+r = await api('POST', '/api/abonos', { cliente_id: clis[0].id, pagos: [{ metodo_pago: 'Binance', moneda: 'COP', monto_original: 5 }], tasas: { USD: 4000, VES: 100 } }, t);
+check('abono "Binance" en COP se rechaza', r.status === 400 && /va en USD/.test(r.data && r.data.error), r);
+r = await api('POST', '/api/abonos', { cliente_id: clis[0].id, pagos: [{ metodo_pago: 'Pago Móvil', moneda: 'USD', monto_original: 5 }], tasas: { USD: 4000, VES: 100 } }, t);
+check('abono "Pago Móvil" en USD se rechaza', r.status === 400 && /va en VES/.test(r.data && r.data.error), r);
 console.log(`\nRESULTADO: ${fallos ? fallos + ' FALLAS' : 'todo OK'}`);
 process.exit(fallos ? 1 : 0);

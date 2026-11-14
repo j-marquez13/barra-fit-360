@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=32">
+  <link rel="stylesheet" href="index.css?v=36">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b0f1a">
@@ -791,6 +791,9 @@
             <button class="mod-tab" data-cred-tab="whatsapp">
               <i data-lucide="message-circle"></i> WhatsApp
             </button>
+            <button class="mod-tab" data-cred-tab="antiguedad">
+              <i data-lucide="hourglass"></i> Deudas viejas
+            </button>
           </div>
 
           <!-- Panel: Clientes -->
@@ -883,7 +886,7 @@
                     <th>Fecha</th>
                     <th>Tipo</th>
                     <th>Monto (COP)</th>
-                    <th>Notas</th>
+                    <th>Detalle</th>
                   </tr>
                 </thead>
                 <tbody id="tbody-client-history">
@@ -892,6 +895,24 @@
               </table>
             </div>
           </div>
+          </div>
+
+          <!-- Panel: Deudas por antigüedad (quién debe y desde cuándo) -->
+          <div class="cred-panel" id="cred-antiguedad">
+            <div class="panel-header">
+              <h3>Deudas por antigüedad</h3>
+              <div class="header-actions">
+                <button class="action-btn" id="btn-antiguedad-cargar"><i data-lucide="refresh-cw"></i> Actualizar</button>
+              </div>
+            </div>
+            <p class="text-muted" style="font-size:0.82rem; margin:0 0 10px;">Cada compra a crédito cuenta desde el día en que se hizo. Lo más viejo, arriba.</p>
+            <div id="antiguedad-tramos" class="antiguedad-tramos"></div>
+            <div class="data-table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Cliente</th><th>Debe</th><th>Debe desde</th><th>Días</th><th>Compras sin pagar</th><th></th></tr></thead>
+                <tbody id="tbody-antiguedad"><tr><td colspan="6" class="loading-cell">Cargando…</td></tr></tbody>
+              </table>
+            </div>
           </div>
 
           <!-- Panel: WhatsApp -->
@@ -1060,6 +1081,9 @@
             </button>
             <button class="mod-tab" data-report-tab="historial" id="tab-historial">
               <i data-lucide="history"></i> Historial
+            </button>
+            <button class="mod-tab" data-report-tab="errores" id="tab-errores">
+              <i data-lucide="alert-triangle"></i> Errores de cierre
             </button>
           </div>
 
@@ -1496,6 +1520,25 @@
           </div>
 
           <!-- Sub-vista: Historial -->
+          <!-- Sub-vista: Errores de cierre por cajero -->
+          <div class="report-panel" id="report-errores">
+            <div class="panel-header">
+              <h3>Errores de cierre por cajero</h3>
+              <div class="header-actions">
+                <input type="date" id="errores-desde" class="date-picker">
+                <input type="date" id="errores-hasta" class="date-picker">
+                <button class="action-btn" id="btn-errores-cargar"><i data-lucide="refresh-cw"></i> Cargar</button>
+              </div>
+            </div>
+            <p class="text-muted" style="font-size:0.82rem; margin:0 0 10px;">"No cuadró" = cierres con $1.000 o más de diferencia. Toca un cajero para ver sus turnos con problemas.</p>
+            <div class="data-table-wrapper">
+              <table class="data-table">
+                <thead><tr><th>Cajero</th><th>Cierres</th><th>No cuadró</th><th>Faltó</th><th>Sobró</th><th>El sistema le avisó</th><th>Fondo incompleto</th><th>Nevera no cuadró</th><th>Dónde se equivoca más</th></tr></thead>
+                <tbody id="tbody-errores"><tr><td colspan="9" class="loading-cell">Elige las fechas y toca Cargar.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
           <div class="report-panel" id="report-historial">
             <div class="panel-header">
               <h3>Historial de Ventas</h3>
@@ -1807,13 +1850,13 @@
                 <div class="form-group">
                   <label for="pay-ves-movil">Pago Móvil (VES)</label>
                   <input type="number" class="payment-input" id="pay-ves-movil" placeholder="0.00" min="0" data-ref="ref-ves-movil">
-                  <input type="text" class="ref-input" id="ref-ves-movil" placeholder="Ref. Pago Móvil">
+                  <input type="text" class="ref-input" id="ref-ves-movil" inputmode="numeric" placeholder="Últimos 4 dígitos de la ref. (obligatorio)" oninput="this.classList.remove('input-error')">
                   <span class="live-calc" id="calc-ves-movil">= $0 COP</span>
                 </div>
                 <div class="form-group">
                   <label for="pay-binance">Binance (USD)</label>
                   <input type="number" class="payment-input" id="pay-binance" placeholder="0.00" min="0" data-ref="ref-binance">
-                  <input type="text" class="ref-input" id="ref-binance" placeholder="ID de Orden / Tx">
+                  <input type="text" class="ref-input" id="ref-binance" inputmode="numeric" placeholder="Últimos 4 dígitos de la orden (obligatorio)" oninput="this.classList.remove('input-error')">
                   <span class="live-calc" id="calc-binance">= $0 COP</span>
                 </div>
               </div>
@@ -1942,6 +1985,7 @@
             <label class="arqueo-abonos-toggle"><input type="checkbox" id="cc-hubo-abonos"> Recibí abonos de deudas en este turno</label>
             <div id="cc-arqueo-abonos-wrap" style="display:none;">
               <h4 class="arqueo-titulo"><i data-lucide="hand-coins"></i> Abonos (cobranza)</h4>
+              <p class="arqueo-nota-abonos">Aquí van <strong>solo los pagos de deudas</strong> de clientes. El fondo <strong>no</strong> va aquí.</p>
               <div id="cc-arqueo-abonos" class="arqueo-metodos"></div>
             </div>
             <!-- Totales que se envían al cerrar (los llena app3.js con la suma de lo que se escribió) -->
@@ -2136,10 +2180,28 @@
           <button class="action-btn" id="btn-turno-ver-dia" style="background: linear-gradient(135deg, #6366f1, #8b5cf6); color: white; border: none;">
             <i data-lucide="calendar-check"></i> Ver Cierre del Día
           </button>
+          <button class="action-btn" id="btn-turno-revisar" style="background: linear-gradient(135deg, #f59e0b, #ef4444); color: white; border: none;">
+            <i data-lucide="search-check"></i> Revisar cierre
+          </button>
           <button class="action-btn secondary" id="btn-turno-cerrar">
             <i data-lucide="x"></i> Cerrar
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Revisión de un cierre (administrador): qué pasó de verdad -->
+  <div class="modal-overlay" id="revision-overlay" style="z-index: 3200;">
+    <div class="modal-box revision-box">
+      <div class="modal-header">
+        <h2><i data-lucide="search-check"></i> Revisión del cierre</h2>
+        <button class="close-modal-btn" id="btn-revision-cerrar-x"><i data-lucide="x"></i></button>
+      </div>
+      <div id="revision-contenido" class="revision-contenido"></div>
+      <div class="modal-footer">
+        <button class="action-btn secondary" id="btn-revision-cancelar">Cerrar</button>
+        <button class="action-btn btn-primary" id="btn-revision-guardar"><i data-lucide="save"></i> Guardar revisión</button>
       </div>
     </div>
   </div>
@@ -2494,7 +2556,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=68"></script>
+  <script src="app3.js?v=76"></script>
   <script src="whatsapp.js?v=7"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
   <script>

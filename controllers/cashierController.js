@@ -1,7 +1,7 @@
 import * as db from '../db.js';
 import { localNow, isPostgres, localDate, dateExpr } from '../db.js';
 import { obtenerTasas } from '../tasas.js';
-import { notificarInicioTurno } from './whatsappController.js';
+import { notificarInicioTurno, avisarAlDueno } from './whatsappController.js';
 import { faltaConteoNevera, conteoNeveraDeSesion } from './conteoController.js';
 import { ventasACredito } from './reportsController.js';
 
@@ -233,7 +233,7 @@ export async function listarCierresAdmin(req, res) {
     // Turnos de cada día, para poder abrir el ticket de cada uno por separado
     const turnos = await db.query(`
       SELECT id, ${fechaExpr} as fecha, turno, nombre_cajero, fecha_apertura, fecha_cierre,
-             total_ventas_cop, total_ventas_credito_cop, total_abonos_cop, declarado_cop, diferencia_caja
+             total_ventas_cop, total_ventas_credito_cop, total_abonos_cop, declarado_cop, diferencia_caja, revision
       FROM sesiones_caja
       ${where}
       ORDER BY fecha_apertura ASC
@@ -251,7 +251,8 @@ export async function listarCierresAdmin(req, res) {
         hora_apertura: horaLocal(t.fecha_apertura),
         hora_cierre: horaLocal(t.fecha_cierre),
         total_ventas_cop: parseFloat(t.total_ventas_cop || 0),
-        diferencia_caja: parseFloat(t.diferencia_caja || 0)
+        diferencia_caja: parseFloat(t.diferencia_caja || 0),
+        revisado: (() => { try { return t.revision ? JSON.parse(t.revision).resultado : null; } catch (e) { return null; } })()
       });
     }
 
@@ -266,7 +267,7 @@ export async function listarCierresAdmin(req, res) {
 // - Date (PostgreSQL): se formatea en America/Caracas.
 // - Texto con 'T' (localNow, ya en hora local): se toma la hora tal cual.
 // - Texto 'YYYY-MM-DD HH:MM:SS' (CURRENT_TIMESTAMP de SQLite, en UTC): se convierte a local.
-function horaLocal(v) {
+export function horaLocal(v) {
   if (!v) return null;
   const enCaracas = (d) => d.toLocaleTimeString('es-VE', { timeZone: 'America/Caracas', hour: '2-digit', minute: '2-digit', hour12: false });
   if (v instanceof Date) return enCaracas(v);
@@ -743,6 +744,22 @@ export async function cerrarCaja(req, res) {
       sessionRes = rows;
     }
 
+    // Resultado del cierre al dueño por WhatsApp (en segundo plano)
+    try {
+      avisarAlDueno(mensajeCierreDueno({
+        sesion: currentSession,
+        cierre: now,
+        ventasDetalle,
+        abonosDetalle,
+        declarados: { 'Pago Móvil': decPagoMovil, 'Bancolombia': decBancolombia, 'Binance': decBinance, 'Efectivo COP': decPesos, 'Efectivo USD': decUsd },
+        fondoCompleto: !!fondoCompleto,
+        noCuadraba: (detalle && Array.isArray(detalle.no_cuadraba)) ? detalle.no_cuadraba : [],
+        totales: { ventas: totalVentasCop, credito: totalVentasCreditoCop, abonos: totalAbonosCop, diferencia }
+      }), 'aviso_cierre', 'cierre de caja');
+    } catch (e) {
+      console.error('Error armando el aviso de cierre:', e.message);
+    }
+
     res.json({
       mensaje: 'Caja cerrada correctamente',
       resumen: {
@@ -807,6 +824,47 @@ export function toleranciaArqueo(moneda, esperado) {
   if (moneda === 'COP') return 100;
   if (moneda === 'VES') return Math.max(2, Math.abs(esperado) * 0.003);
   return 0.05;
+}
+
+// Mensaje de WhatsApp al dueño con el resultado del cierre: método por método (ventas + abonos)
+// lo que esperaba el sistema contra lo que escribió el cajero.
+const NOMBRE_METODO_CIERRE = { 'Pago Móvil': 'Pago Móvil', 'Bancolombia': 'Bancolombia', 'Binance': 'Binance', 'Efectivo COP': 'Efectivo pesos', 'Efectivo USD': 'Efectivo dólares' };
+function fmtCierre(v, moneda) {
+  const n = Math.abs(Number(v) || 0);
+  if (moneda === 'COP') return '$' + n.toLocaleString('es-CO', { maximumFractionDigits: 0 });
+  const t = n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return moneda === 'VES' ? `Bs ${t}` : `US$${t}`;
+}
+export function mensajeCierreDueno({ sesion, cierre, ventasDetalle, abonosDetalle, declarados, fondoCompleto, noCuadraba, totales }) {
+  const esperado = (det, m) => m.claves.reduce((s, k) => s + (parseFloat(det?.[m.moneda]?.[k]) || 0), 0);
+  let problemas = 0;
+  const lineas = [];
+  for (const m of METODOS_ARQUEO_CIEGO) {
+    const esp = esperado(ventasDetalle, m) + esperado(abonosDetalle, m);
+    const dec = parseFloat(declarados[m.metodo]) || 0;
+    if (Math.abs(esp) < 0.005 && Math.abs(dec) < 0.005) continue;
+    const dif = dec - esp;
+    const nombre = NOMBRE_METODO_CIERRE[m.metodo] || m.metodo;
+    if (Math.abs(dif) <= toleranciaArqueo(m.moneda, esp)) {
+      lineas.push(`✅ ${nombre}: ${fmtCierre(esp, m.moneda)}`);
+    } else {
+      problemas++;
+      lineas.push(`⚠️ ${nombre}: ${dif < 0 ? 'faltan' : 'sobran'} ${fmtCierre(dif, m.moneda)} (sistema ${fmtCierre(esp, m.moneda)} · cajero ${fmtCierre(dec, m.moneda)})`);
+    }
+  }
+  const avisos = (noCuadraba || []).map(r => (NOMBRE_METODO_CIERRE[r.metodo] || r.metodo) + (r.seccion === 'abonos' ? ' (abonos)' : ''));
+  const dif = Number(totales.diferencia) || 0;
+  return `${problemas ? '⚠️' : '✅'} *Cierre de caja* — Fit 360
+
+• Turno: ${sesion.turno || '—'} · Cajero: ${sesion.nombre_cajero || 'Cajero'}
+• De ${horaLocal(sesion.fecha_apertura)} a ${horaLocal(cierre)}
+• Ventas de contado: ${fmtCierre(totales.ventas, 'COP')} · A crédito: ${fmtCierre(totales.credito, 'COP')} · Abonos: ${fmtCierre(totales.abonos, 'COP')}
+
+*Por método (ventas + abonos):*
+${lineas.length ? lineas.join('\n') : '• No hubo pagos en este turno.'}
+
+• Fondo: ${fondoCompleto ? 'completo ✅' : 'INCOMPLETO ⚠️'}${avisos.length ? `\n• El sistema le avisó antes de cerrar: ${avisos.join(', ')}` : ''}
+• Diferencia total: ${Math.abs(dif) < 100 ? 'cuadra ✅' : `${dif < 0 ? '-' : '+'}${fmtCierre(dif, 'COP')}`}`;
 }
 
 // POST /api/caja/verificar-arqueo  { ventas: { metodo: monto }, abonos: { metodo: monto } }

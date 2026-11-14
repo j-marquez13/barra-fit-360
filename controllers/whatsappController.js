@@ -13,6 +13,7 @@ import makeWASocket, {
 import QRCode from 'qrcode';
 import pino from 'pino';
 import * as db from '../db.js';
+import { detalleRecordatorio } from '../deudas.js';
 
 const SESSION_NAME = 'fit360_whatsapp';
 const LIMITE_DIARIO = parseInt(process.env.WHATSAPP_LIMITE_DIARIO || '50', 10);
@@ -142,15 +143,16 @@ Monto total:
 • COP: {pesos}
 • USD: {usd}
 • Bs: {bs}
-
+{detalle}
 Puedes pagar directamente en la barra, o mediante transferencia o pago móvil.
 
 Si ya gestionaste el pago, envíanos el comprobante para actualizar tu cuenta. Si tienes alguna duda, contáctanos y lo resolvemos.
 
 ¡Gracias por tu atención y por ser parte de nuestra comunidad 360! 🩵`;
 
-function buildMessage(nombre, pesos, usd, bs) {
+function buildMessage(nombre, pesos, usd, bs, detalle = []) {
   return PLANTILLA
+    .replace('{detalle}', detalle.length ? `\nLo que debes (con el precio de cada compra):\n${detalle.join('\n')}\n` : '')
     .replace('{nombre}', nombre)
     .replace('{pesos}', fmtPesos(pesos))
     .replace('{usd}', fmtMoneda(usd))
@@ -491,6 +493,7 @@ export function initWhatsApp() {
   startWatchdog();
   startReporteSemanalScheduler();
   startRespaldoScheduler();
+  startAvisoCajaAbiertaScheduler();
   registrarApagado();
   limpiarMensajesViejos();
   (async () => {
@@ -556,7 +559,7 @@ async function logEnvio(telefono, mensaje, estado) {
 // ============================================
 // CÁLCULO DE MENSAJES (mismas tasas del sistema)
 // ============================================
-function buildPreview(clients, tasas) {
+function buildPreview(clients, tasas, detalles = {}) {
   const tasaUsd = parseFloat(tasas?.USD);
   const tasaVes = parseFloat(tasas?.VES);
   if (!tasaUsd || tasaUsd <= 0) throw new Error('La tasa USD no es válida. Configura las tasas del día.');
@@ -570,7 +573,7 @@ function buildPreview(clients, tasas) {
     const usd = pesos / tasaUsd;   // misma lógica del sistema: pesos ÷ tasa
     const bs = pesos / tasaVes;    // misma lógica del sistema: pesos ÷ tasa
     const phone = normalizePhone(c.telefono);
-    const mensaje = buildMessage(c.nombre, pesos, usd, bs);
+    const mensaje = buildMessage(c.nombre, pesos, usd, bs, detalles[c.id] || []);
     if (!phone) {
       sinTelefono.push({ id: c.id, nombre: c.nombre, telefono: c.telefono || '' });
       continue;
@@ -635,7 +638,7 @@ export async function vistaPrevia(req, res) {
       'SELECT id, nombre, telefono, saldo_deudor FROM clientes WHERE saldo_deudor > 0 ORDER BY nombre ASC',
       []
     );
-    const preview = buildPreview(clients, tasas);
+    const preview = buildPreview(clients, tasas, await detalleRecordatorio());
     const enviadosHoy = await countEnviadosHoy();
     res.json({
       total: preview.mensajes.length,
@@ -664,7 +667,7 @@ export async function enviar(req, res) {
       'SELECT id, nombre, telefono, saldo_deudor FROM clientes WHERE saldo_deudor > 0 ORDER BY nombre ASC',
       []
     );
-    const preview = buildPreview(clients, tasas);
+    const preview = buildPreview(clients, tasas, await detalleRecordatorio());
 
     if (preview.mensajes.length === 0) {
       return res.json({
@@ -1104,4 +1107,83 @@ export async function avisoTurnoProbar(req, res) {
     }
     res.json({ ok: resultados.every(r => r.ok), resultados });
   } catch (e) { res.status(500).json({ error: e.message }); }
+}
+
+// ============================================
+// MENSAJE A UN CLIENTE (recibo de abono)
+// Corre en segundo plano: si WhatsApp se está conectando, espera hasta 3 minutos.
+// Devuelve enseguida: 'enviando' | 'sin_telefono' | 'sin_whatsapp'
+// ============================================
+export async function enviarMensajeCliente(telefonoRaw, mensaje, tipoLog = 'mensaje_cliente') {
+  const telefono = normalizePhone(telefonoRaw);
+  if (!telefono) return 'sin_telefono';
+  if (!(await hasStoredSession())) return 'sin_whatsapp';
+  (async () => {
+    for (let i = 0; i < 18 && (status !== 'conectado' || !sock); i++) await sleep(10000);
+    if (status !== 'conectado' || !sock) {
+      await logEnvio(telefono, mensaje, tipoLog + '_fallido');
+      return;
+    }
+    try {
+      await enviarTexto(telefono, mensaje);
+      await logEnvio(telefono, mensaje, tipoLog);
+    } catch (e) {
+      logger.error('Error enviando ' + tipoLog + ' a ' + telefono + ':', e.message);
+      await logEnvio(telefono, mensaje, tipoLog + '_fallido');
+    }
+  })().catch((e) => logger.error('Error en ' + tipoLog + ':', e.message));
+  return 'enviando';
+}
+
+// Aviso al dueño (y a los otros números del aviso de turno), p. ej. el resultado de un cierre
+export function avisarAlDueno(mensaje, tipoLog, descripcion) {
+  enviarAvisoAdmin(mensaje, tipoLog, descripcion);
+}
+
+// ============================================
+// AVISO DE CAJA ABIERTA TARDE
+// Si pasó una hora del fin del turno y la caja sigue abierta, avisa al dueño (una vez por turno).
+// ============================================
+const FIN_TURNO_MIN = { 'Mañana': 14 * 60, 'Tarde': 22 * 60 };
+const MARGEN_CAJA_ABIERTA_MIN = 60;
+
+function fechaYMinutosCaracas(d) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map(x => [x.type, x.value]));
+  return { fecha: `${p.year}-${p.month}-${p.day}`, minutos: parseInt(p.hour, 10) * 60 + parseInt(p.minute, 10), hora: `${p.hour}:${p.minute}` };
+}
+
+async function checkCajaAbiertaTarde() {
+  try {
+    const rows = await db.query('SELECT id, turno, nombre_cajero, fecha_apertura FROM sesiones_caja WHERE fecha_cierre IS NULL ORDER BY id DESC LIMIT 1', []);
+    if (!rows.length) return;
+    const s = rows[0];
+    const fin = FIN_TURNO_MIN[s.turno];
+    if (fin === undefined) return;
+    if ((await getConfig('aviso_caja_abierta_sesion')) === String(s.id)) return; // ya se avisó
+    const v = s.fecha_apertura;
+    const apertura = v instanceof Date ? v : new Date(db.isPostgres() || /[zZ]|[+-]\d\d:?\d\d$/.test(v) ? v : String(v).replace(' ', 'T') + 'Z');
+    if (isNaN(apertura)) return;
+    const ab = fechaYMinutosCaracas(apertura);
+    const ahora = fechaYMinutosCaracas(new Date());
+    const tarde = ahora.fecha > ab.fecha || ahora.minutos >= fin + MARGEN_CAJA_ABIERTA_MIN;
+    if (!tarde) return;
+    await setConfig('aviso_caja_abierta_sesion', String(s.id));
+    const finTxt = `${String(Math.floor(fin / 60)).padStart(2, '0')}:00`;
+    enviarAvisoAdmin(`⏰ *La caja sigue abierta* — Fit 360
+
+• Turno: ${s.turno}
+• Cajero: ${s.nombre_cajero || 'Cajero'}
+• Abrió: ${ab.hora} (${ab.fecha.slice(8, 10)}/${ab.fecha.slice(5, 7)})
+• El turno terminaba a las ${finTxt} y ya son las ${ahora.hora}.
+
+Pídele que haga el cierre de caja.`, 'aviso_caja_abierta', 'caja abierta tarde');
+  } catch (e) {
+    logger.error('Error revisando si la caja quedó abierta:', e.message);
+  }
+}
+
+function startAvisoCajaAbiertaScheduler() {
+  setTimeout(checkCajaAbiertaTarde, 60 * 1000);
+  setInterval(checkCajaAbiertaTarde, 10 * 60 * 1000);
 }
