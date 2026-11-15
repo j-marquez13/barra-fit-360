@@ -1,5 +1,6 @@
 import * as db from '../db.js';
 import { localDate, dateExpr, dateAgo, isPostgres } from '../db.js';
+import { nombresOpciones, opcionesDeLinea, idsOpciones, limpiarOpcion } from '../deudas.js';
 
 // Fecha y hora de Venezuela para mostrar (PostgreSQL guarda hora local; SQLite, UTC)
 function fechaHora(v) {
@@ -24,9 +25,13 @@ export async function ventasACredito(where, params, join = '') {
   const productos = {};
   if (filas.length) {
     const ids = filas.map(f => Number(f.venta_id));
-    const det = await db.query(`SELECT dv.venta_id, dv.cantidad, p.nombre FROM detalle_ventas dv JOIN productos p ON p.id = dv.producto_id
+    const det = await db.query(`SELECT dv.venta_id, dv.cantidad, p.nombre, dv.receta_base_ids, dv.insumos_manuales FROM detalle_ventas dv JOIN productos p ON p.id = dv.producto_id
       WHERE dv.venta_id IN (${ids.map((_, i) => '$' + (i + 1)).join(', ')})`, ids);
-    for (const d of det) (productos[d.venta_id] = productos[d.venta_id] || []).push(`${parseFloat(d.cantidad)}x ${d.nombre}`);
+    const nombres = det.some(d => d.receta_base_ids || d.insumos_manuales) ? await nombresOpciones() : null;
+    for (const d of det) {
+      const op = opcionesDeLinea(d, nombres);
+      (productos[d.venta_id] = productos[d.venta_id] || []).push(`${parseFloat(d.cantidad)}x ${d.nombre}${op ? ` (${op})` : ''}`);
+    }
   }
   const ventas = filas.map(f => ({
     venta_id: f.venta_id, fecha: fechaHora(f.fecha), cliente: f.cliente || 'Sin cliente', cliente_id: f.cliente_id,
@@ -539,9 +544,10 @@ export async function historialVentas(req, res) {
     const ids = ventas.map(v => Number(v.id));
     const marcas = ids.map((_, i) => '$' + (i + 1)).join(', ');
     const detalles = ids.length ? await db.query(`
-      SELECT dv.venta_id, dv.cantidad, dv.precio_unitario, dv.subtotal, p.nombre AS producto
+      SELECT dv.venta_id, dv.cantidad, dv.precio_unitario, dv.subtotal, p.nombre AS producto, dv.receta_base_ids, dv.insumos_manuales
       FROM detalle_ventas dv JOIN productos p ON dv.producto_id = p.id
       WHERE dv.venta_id IN (${marcas}) ORDER BY dv.id`, ids) : [];
+    const nombresOp = detalles.some(d => d.receta_base_ids || d.insumos_manuales) ? await nombresOpciones() : null;
     const pagos = ids.length ? await db.query(`
       SELECT venta_id, metodo_pago, moneda, monto_original, tasa_cambio, monto_base, referencia
       FROM pagos_ventas WHERE venta_id IN (${marcas}) ORDER BY id`, ids) : [];
@@ -578,7 +584,7 @@ export async function historialVentas(req, res) {
         ...v,
         fecha_txt: fechaTexto(v.fecha),
         detalles: (detPorVenta[v.id] || []).map(d => ({
-          producto: d.producto, cantidad: parseFloat(d.cantidad) || 0,
+          producto: d.producto, opciones: opcionesDeLinea(d, nombresOp), cantidad: parseFloat(d.cantidad) || 0,
           precio_unitario: parseFloat(d.precio_unitario) || 0, subtotal: parseFloat(d.subtotal) || 0
         })),
         pagos: pagosVenta
@@ -657,5 +663,75 @@ export async function erroresCierre(req, res) {
   } catch (error) {
     console.error('Error en el reporte de errores de cierre:', error);
     return res.status(500).json({ error: 'Error al armar el reporte de errores de cierre.' });
+  }
+}
+
+// GET /api/reportes/sabores?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+// Sabores más vendidos: de cada batido vendido, qué fruta, qué leche y qué extras llevaba.
+// El tipo sale de los insumos: con "sabor/fruta" es fruta; con "base líquida" es leche.
+export async function saboresMasVendidos(req, res) {
+  try {
+    const hoy = localDate();
+    const hace30 = new Date(Date.parse(hoy + 'T00:00:00Z') - 29 * 86400000).toISOString().slice(0, 10);
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(req.query.desde || '') ? req.query.desde : hace30;
+    const hasta = /^\d{4}-\d{2}-\d{2}$/.test(req.query.hasta || '') ? req.query.hasta : hoy;
+    const verdadero = isPostgres() ? 'TRUE' : '1';
+    const filas = await db.query(`
+      SELECT dv.cantidad, dv.receta_base_ids, dv.insumos_manuales, p.nombre AS producto
+      FROM detalle_ventas dv JOIN ventas v ON v.id = dv.venta_id JOIN productos p ON p.id = dv.producto_id
+      WHERE p.es_batido = ${verdadero} AND v.tipo_transaccion = 'Venta'
+        AND ${dateExpr('v.fecha')} >= $1 AND ${dateExpr('v.fecha')} <= $2`, [desde, hasta]);
+
+    const si = (v) => [1, true, '1', 't', 'true'].includes(v);
+    const insumos = new Map((await db.query('SELECT id, nombre, es_para_batidos, es_sabor_batido, es_base_liquida FROM insumos')).map(i => [Number(i.id), i]));
+    const recetas = new Map((await db.query('SELECT id, nombre FROM recetas_base')).map(x => [Number(x.id), x]));
+    const insDeReceta = {};
+    (await db.query('SELECT receta_base_id, insumo_id FROM recetas_base_insumos')).forEach(x => {
+      (insDeReceta[x.receta_base_id] = insDeReceta[x.receta_base_id] || []).push(insumos.get(Number(x.insumo_id)));
+    });
+    const tipoDeInsumos = (lista) => lista.some(i => i && si(i.es_sabor_batido)) ? 'fruta' : lista.some(i => i && si(i.es_base_liquida)) ? 'leche' : 'extra';
+
+    const cuenta = { fruta: {}, leche: {}, extra: {} };
+    const combos = {};
+    const porProducto = {};
+    let total = 0;
+    for (const f of filas) {
+      const n = parseFloat(f.cantidad) || 0;
+      total += n;
+      const prod = String(f.producto).trim();
+      porProducto[prod] = (porProducto[prod] || 0) + n;
+      const { recetas: rIds, insumos: iIds } = idsOpciones(f);
+      // Se cuenta por INGREDIENTE del inventario (la receta "batido de fresa" y el combinado con
+      // "Fresas" suman en el mismo lado); vasos, pitillos y stickers no cuentan.
+      const tipoDe = (i) => si(i.es_sabor_batido) ? 'fruta' : si(i.es_base_liquida) ? 'leche' : 'extra';
+      const deReceta = (id) => {
+        const propios = (insDeReceta[id] || []).filter(i => i && si(i.es_para_batidos));
+        if (propios.length) return propios.map(i => ({ nombre: i.nombre, tipo: tipoDe(i) }));
+        const rb = recetas.get(id); // receta sin ingredientes de batido: se cuenta por su nombre
+        return rb ? [{ nombre: rb.nombre, tipo: tipoDeInsumos(insDeReceta[id] || []) }] : [];
+      };
+      const vistos = new Set();
+      const elegidas = [
+        ...rIds.flatMap(deReceta),
+        ...iIds.map(id => insumos.get(id)).filter(Boolean).map(i => ({ nombre: i.nombre, tipo: tipoDe(i) }))
+      ].map(x => ({ ...x, nombre: limpiarOpcion(x.nombre) }))
+        .filter(x => x.nombre && !vistos.has(x.nombre) && vistos.add(x.nombre));
+      for (const e of elegidas) cuenta[e.tipo][e.nombre] = (cuenta[e.tipo][e.nombre] || 0) + n;
+      if (elegidas.length) {
+        const orden = { fruta: 0, leche: 1, extra: 2 };
+        const clave = [...elegidas].sort((a, b) => orden[a.tipo] - orden[b.tipo] || a.nombre.localeCompare(b.nombre)).map(e => e.nombre).join(' + ');
+        combos[clave] = (combos[clave] || 0) + n;
+      }
+    }
+    const ranking = (obj, max = 20) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, max).map(([nombre, veces]) => ({ nombre, veces }));
+    return res.json({
+      desde, hasta, total_batidos: total,
+      por_producto: ranking(porProducto),
+      frutas: ranking(cuenta.fruta), leches: ranking(cuenta.leche), extras: ranking(cuenta.extra),
+      combinaciones: ranking(combos, 10)
+    });
+  } catch (error) {
+    console.error('Error en el reporte de sabores:', error);
+    return res.status(500).json({ error: 'Error al armar el reporte de sabores.' });
   }
 }

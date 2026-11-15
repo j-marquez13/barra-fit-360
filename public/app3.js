@@ -483,6 +483,7 @@ checkApiHealth();
       document.querySelectorAll('.report-panel').forEach(p => p.classList.remove('active'));
       document.getElementById(`report-${target}`).classList.add('active');
       if (target === 'errores') loadErroresCierre();
+      if (target === 'sabores') loadSabores();
     });
   });
 
@@ -3892,7 +3893,7 @@ function pintarHistorial() {
   const ventas = data.ventas.filter(v => {
     if (metodo && !v.pagos.some(p => p.metodo_pago === metodo)) return false;
     if (!q) return true;
-    const texto = [`#${v.id}`, v.cajero, clienteDeVenta(v), v.notas, ...v.detalles.map(d => d.producto), ...v.pagos.map(p => p.metodo_pago + ' ' + (p.referencia || ''))].join(' ').toLowerCase();
+    const texto = [`#${v.id}`, v.cajero, clienteDeVenta(v), v.notas, ...v.detalles.map(d => d.producto + ' ' + (d.opciones || '')), ...v.pagos.map(p => p.metodo_pago + ' ' + (p.referencia || ''))].join(' ').toLowerCase();
     return texto.includes(q);
   });
 
@@ -3926,7 +3927,7 @@ function pintarHistorial() {
     const tipo = anulada ? '<span class="hist-tag hist-tag-anulada">ANULADA</span>'
       : v.tipo_transaccion === 'Cortesia' ? '<span class="hist-tag">Cortesía</span>'
       : /Cortesía Gym/i.test(v.notas || '') ? '<span class="hist-tag">Cortesía Gym</span>' : '';
-    const productos = v.detalles.map(d => `<div>${d.cantidad}x ${escHtml(d.producto)} <span class="text-muted">$${numTicket(d.subtotal)}</span></div>`).join('') || '—';
+    const productos = v.detalles.map(d => `<div>${d.cantidad}x ${escHtml(d.producto)}${d.opciones ? ` <small class="cart-opciones">(${escHtml(d.opciones)})</small>` : ''} <span class="text-muted">$${numTicket(d.subtotal)}</span></div>`).join('') || '—';
     const pagos = v.pagos.map(p => p.metodo_pago === 'Crédito'
       ? `<div class="hist-pago-credito">Crédito${cliente ? ': ' + escHtml(cliente) : ''} <strong>$${numTicket(p.monto_base)}</strong></div>`
       : `<div>${escHtml(p.metodo_pago)} <strong>${montoMoneda(p.monto_original, p.moneda)}</strong>${p.moneda !== 'COP' ? ` <span class="text-muted">(=$${numTicket(p.monto_base)})</span>` : ''}${p.referencia ? ` <span class="text-muted">Ref ${escHtml(p.referencia)}</span>` : ''}</div>`).join('') || '—';
@@ -8757,3 +8758,55 @@ window.abrirRevisionCierre = async function(turnoId) {
     cont.innerHTML = `<p class="loading-cell">${escHtml(e.message)}</p>`;
   }
 };
+
+// ============================================
+// SABORES MÁS VENDIDOS: de qué fueron los batidos vendidos (fruta, leche, extras)
+// ============================================
+async function loadSabores() {
+  const cont = document.getElementById('sabores-contenido');
+  const desdeEl = document.getElementById('sabores-desde');
+  const hastaEl = document.getElementById('sabores-hasta');
+  if (!cont) return;
+  const q = new URLSearchParams();
+  if (desdeEl.value) q.set('desde', desdeEl.value);
+  if (hastaEl.value) q.set('hasta', hastaEl.value);
+  cont.innerHTML = '<p class="loading-cell">Cargando…</p>';
+  try {
+    const res = await fetch('/api/reportes/sabores?' + q.toString());
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'No se pudo cargar.');
+    desdeEl.value = d.desde;
+    hastaEl.value = d.hasta;
+    if (!d.total_batidos) { cont.innerHTML = '<p class="loading-cell">No se vendieron batidos en esas fechas.</p>'; return; }
+    const lista = (titulo, items, conEmoji = true) => {
+      if (!items.length) return '';
+      const max = Math.max(...items.map(x => x.veces));
+      return `
+        <div class="sabor-bloque">
+          <h4>${titulo}</h4>
+          ${items.map(x => `
+            <div class="sabor-fila">
+              <span class="sabor-nombre">${conEmoji ? emojiBatido(x.nombre) + ' ' : ''}${escHtml(x.nombre)}</span>
+              <span class="sabor-barra"><span style="width:${Math.max(4, (x.veces / max) * 100)}%"></span></span>
+              <strong class="sabor-veces">${Number(x.veces).toLocaleString('es-CO')}</strong>
+            </div>`).join('')}
+        </div>`;
+    };
+    cont.innerHTML = `
+      <div class="sabores-resumen">
+        <div class="antig-tramo antig-t0"><span>Batidos vendidos</span><strong>${Number(d.total_batidos).toLocaleString('es-CO')}</strong><small>${d.por_producto.map(p => `${escHtml(p.nombre)}: ${p.veces}`).join(' · ')}</small></div>
+        ${d.frutas[0] ? `<div class="antig-tramo antig-t1"><span>La fruta que más sale</span><strong>${emojiBatido(d.frutas[0].nombre)} ${escHtml(d.frutas[0].nombre)}</strong><small>${d.frutas[0].veces} batidos</small></div>` : ''}
+        ${d.combinaciones[0] ? `<div class="antig-tramo antig-t2"><span>El batido más pedido</span><strong style="font-size:0.95rem;">${escHtml(d.combinaciones[0].nombre)}</strong><small>${d.combinaciones[0].veces} veces</small></div>` : ''}
+      </div>
+      <div class="sabores-grid">
+        ${lista('🍓 Frutas', d.frutas)}
+        ${lista('🥛 Leches', d.leches)}
+        ${lista('💪 Proteínas y extras', d.extras)}
+        ${lista('🥤 Combinaciones más pedidas', d.combinaciones, false)}
+      </div>
+      <p class="text-muted" style="font-size:0.78rem;">Cuenta lo que se eligió en cada batido vendido (ventas anuladas no cuentan). Sirve para saber cuánta fruta comprar.</p>`;
+  } catch (e) {
+    cont.innerHTML = `<p class="loading-cell">${escHtml(e.message)}</p>`;
+  }
+}
+document.getElementById('btn-sabores-cargar')?.addEventListener('click', loadSabores);

@@ -43,31 +43,70 @@ export function notaDeuda(notas) {
 const pesos = (n) => '$' + Number(r2(n)).toLocaleString('es-CO', { maximumFractionDigits: 2 });
 const cant = (n) => Number(parseFloat(n).toFixed(2)).toLocaleString('es-CO');
 
-// Productos de cada venta con lo que costaron EN ESA VENTA: { venta_id: [{ cantidad, nombre, subtotal }] }
+// ---- De qué es cada batido ----
+// Cada línea de venta de un batido guarda las recetas base elegidas (receta_base_ids) o los
+// ingredientes del combinado (insumos_manuales). Con eso se arma "Fresa + Leche entera".
+export async function nombresOpciones(q = db.query) {
+  const rb = await q('SELECT id, nombre FROM recetas_base');
+  const ins = await q('SELECT id, nombre FROM insumos');
+  return { rb: new Map(rb.map(x => [Number(x.id), x.nombre])), ins: new Map(ins.map(x => [Number(x.id), x.nombre])) };
+}
+// "batido de fresa" -> "Fresa", "Fresas (65GR)" -> "Fresas", "Leche Almendra (150ML) 21 unds" -> "Leche Almendra"
+export function limpiarOpcion(t) {
+  const s = String(t || '').replace(/\(.*?\)/g, '').replace(/\b\d+\s*unds?\b/gi, '')
+    .replace(/^\s*(batido|merengada)\s+(de\s+)?/i, '').replace(/\s+/g, ' ').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+const listaJson = (v) => { if (!v) return []; if (Array.isArray(v)) return v; try { const x = JSON.parse(v); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+export function idsOpciones(linea) {
+  return {
+    recetas: listaJson(linea.receta_base_ids).map(Number).filter(Boolean),
+    insumos: listaJson(linea.insumos_manuales).map(x => Number(x && typeof x === 'object' ? x.insumo_id : x)).filter(Boolean)
+  };
+}
+export function opcionesDeLinea(linea, nombres) {
+  if (!nombres) return '';
+  const { recetas, insumos } = idsOpciones(linea);
+  const partes = [...recetas.map(id => nombres.rb.get(id)), ...insumos.map(id => nombres.ins.get(id))]
+    .filter(Boolean).map(limpiarOpcion).filter(Boolean);
+  return [...new Set(partes)].join(' + ');
+}
+
+// Productos de cada venta con lo que costaron EN ESA VENTA y de qué era cada batido:
+// { venta_id: [{ cantidad, nombre, subtotal, opciones }] }
 export async function lineasDeVentas(ids, q = db.query) {
   if (!ids.length) return {};
   const marcas = ids.map((_, i) => '$' + (i + 1)).join(', ');
   const filas = await q(`
-    SELECT dv.venta_id, p.nombre, SUM(dv.cantidad) AS cantidad, SUM(dv.subtotal) AS subtotal
+    SELECT dv.venta_id, p.nombre, dv.cantidad, dv.subtotal, dv.receta_base_ids, dv.insumos_manuales
     FROM detalle_ventas dv JOIN productos p ON p.id = dv.producto_id
-    WHERE dv.venta_id IN (${marcas})
-    GROUP BY dv.venta_id, p.nombre ORDER BY p.nombre`, ids);
+    WHERE dv.venta_id IN (${marcas}) ORDER BY dv.id`, ids);
+  const nombres = filas.some(f => f.receta_base_ids || f.insumos_manuales) ? await nombresOpciones(q) : null;
   const out = {};
   for (const f of filas) {
-    (out[f.venta_id] = out[f.venta_id] || []).push({ cantidad: parseFloat(f.cantidad) || 0, nombre: String(f.nombre).trim(), subtotal: parseFloat(f.subtotal) || 0 });
+    const lista = (out[f.venta_id] = out[f.venta_id] || []);
+    const nombre = String(f.nombre).trim();
+    const opciones = opcionesDeLinea(f, nombres);
+    const igual = lista.find(l => l.nombre === nombre && l.opciones === opciones);
+    if (igual) { igual.cantidad += parseFloat(f.cantidad) || 0; igual.subtotal += parseFloat(f.subtotal) || 0; }
+    else lista.push({ cantidad: parseFloat(f.cantidad) || 0, nombre, subtotal: parseFloat(f.subtotal) || 0, opciones });
   }
   return out;
 }
+const nombreConOpciones = (l) => `${l.nombre}${l.opciones ? ` (${l.opciones})` : ''}`;
 
-// "2 Agua, 1 Batido" (sin precios, para listas cortas)
+// "2 Agua, 1 Batido (Fresa + Leche entera)" (sin precios, para listas cortas)
+export function textoSinPrecios(lineas) {
+  return (lineas || []).map(l => `${cant(l.cantidad)} ${nombreConOpciones(l)}`).join(', ');
+}
 export async function productosDeVentas(ids, q = db.query) {
   const lineas = await lineasDeVentas(ids, q);
-  return Object.fromEntries(Object.entries(lineas).map(([k, v]) => [k, v.map(l => `${cant(l.cantidad)} ${l.nombre}`).join(', ')]));
+  return Object.fromEntries(Object.entries(lineas).map(([k, v]) => [k, textoSinPrecios(v)]));
 }
 
-// "1 Batido de fresa $16.000, 2 Agua $6.000" (con lo que costó cada cosa en esa venta)
+// "1 Batido (Fresa + Leche entera) $16.000, 2 Agua $6.000" (con lo que costó cada cosa en esa venta)
 export function textoConPrecios(lineas) {
-  return (lineas || []).map(l => `${cant(l.cantidad)} ${l.nombre} ${pesos(l.subtotal)}`).join(', ');
+  return (lineas || []).map(l => `${cant(l.cantidad)} ${nombreConOpciones(l)} ${pesos(l.subtotal)}`).join(', ');
 }
 
 /**
@@ -138,7 +177,7 @@ export async function pendientesCliente(clienteId, q = db.query) {
     monto: r2(p.monto),
     falta: r2(p.falta),
     descripcion: p.tipo === 'venta'
-      ? ((lineas[p.id] || []).map(l => `${cant(l.cantidad)} ${l.nombre}`).join(', ') || 'Compra a crédito')
+      ? (textoSinPrecios(lineas[p.id]) || 'Compra a crédito')
       : notaDeuda(p.notas),
     productos: p.tipo === 'venta' ? (lineas[p.id] || []) : []
   }));

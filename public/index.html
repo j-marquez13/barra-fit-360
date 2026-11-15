@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=36">
+  <link rel="stylesheet" href="index.css?v=37">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b0f1a">
@@ -1085,6 +1085,9 @@
             <button class="mod-tab" data-report-tab="errores" id="tab-errores">
               <i data-lucide="alert-triangle"></i> Errores de cierre
             </button>
+            <button class="mod-tab" data-report-tab="sabores" id="tab-sabores">
+              <i data-lucide="cup-soda"></i> Sabores
+            </button>
           </div>
 
           <!-- Sub-vista: Cierre Diario -->
@@ -1520,6 +1523,19 @@
           </div>
 
           <!-- Sub-vista: Historial -->
+          <!-- Sub-vista: Sabores más vendidos -->
+          <div class="report-panel" id="report-sabores">
+            <div class="panel-header">
+              <h3>Sabores más vendidos</h3>
+              <div class="header-actions">
+                <input type="date" id="sabores-desde" class="date-picker">
+                <input type="date" id="sabores-hasta" class="date-picker">
+                <button class="action-btn" id="btn-sabores-cargar"><i data-lucide="refresh-cw"></i> Cargar</button>
+              </div>
+            </div>
+            <div id="sabores-contenido"><p class="loading-cell">Elige las fechas y toca Cargar.</p></div>
+          </div>
+
           <!-- Sub-vista: Errores de cierre por cajero -->
           <div class="report-panel" id="report-errores">
             <div class="panel-header">
@@ -2556,7 +2572,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=76"></script>
+  <script src="app3.js?v=77"></script>
   <script src="whatsapp.js?v=7"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
   <script>

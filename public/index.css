@@ -4375,3 +4375,14 @@ select.receta-insumo option {
 .rev-opcion:has(input:checked) { border-color: var(--success); background: rgba(0, 230, 118, 0.08); }
 .rev-resultado textarea, .rev-resultado input[type="text"] { width: 100%; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 8px; padding: 9px 11px; color: inherit; font-family: inherit; }
 @media (max-width: 700px) { .rev-pago { grid-template-columns: 22px 1fr auto; } .rev-pago-hora, .rev-pago-tipo, .rev-pago-estado { display: none; } }
+
+/* Sabores más vendidos */
+.sabores-resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.sabores-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 10px; }
+.sabor-bloque { border: 1px solid var(--border-glass); border-radius: 12px; padding: 12px 14px; background: rgba(255, 255, 255, 0.02); }
+.sabor-bloque h4 { margin: 0 0 10px; font-size: 0.95rem; }
+.sabor-fila { display: grid; grid-template-columns: minmax(110px, 1.2fr) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 0.85rem; }
+.sabor-nombre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sabor-barra { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.sabor-barra span { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--cyan-neon), var(--success)); }
+.sabor-veces { font-family: var(--font-title); min-width: 28px; text-align: right; }
