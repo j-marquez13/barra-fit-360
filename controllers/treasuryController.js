@@ -21,6 +21,8 @@ export async function getSaldos(req, res) {
 export async function transferirFondos(req, res) {
   try {
     const { cuenta_origen, cuenta_destino, monto_origen, tasa_cambio, motivo } = req.body;
+    // De qué bolsillo sale (null = en la misma proporción que tenga la cuenta de origen)
+    const bolsillo = ['reposicion', 'ganancia'].includes(req.body.bolsillo) ? req.body.bolsillo : null;
 
     if (!cuenta_origen || !cuenta_destino || !monto_origen || !tasa_cambio || !motivo) {
       return res.status(400).json({ error: 'Faltan campos obligatorios para la transferencia.' });
@@ -46,9 +48,9 @@ export async function transferirFondos(req, res) {
       // `trg_tesoreria_transferencia` al insertar; no se debe hacer un UPDATE
       // manual aquí para evitar mover el dinero dos veces.
       await tx.execute(
-        `INSERT INTO movimientos_tesoreria (cuenta_origen, cuenta_destino, monto_origen, monto_destino, tasa_cambio, motivo)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [cuenta_origen, cuenta_destino, montoOrigen, monto_destino, tasa, motivo]
+        `INSERT INTO movimientos_tesoreria (cuenta_origen, cuenta_destino, monto_origen, monto_destino, tasa_cambio, motivo, bolsillo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [cuenta_origen, cuenta_destino, montoOrigen, monto_destino, tasa, motivo, bolsillo]
       );
     });
 
@@ -88,7 +90,7 @@ function fechaTexto(v) {
   return d.toLocaleString('es-VE', { timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
-const SQL_MOVIMIENTOS = `
+export const SQL_MOVIMIENTOS = `
   SELECT 'venta' AS tipo, pv.metodo_pago AS cuenta, pv.fecha AS fecha, pv.monto_original AS monto, pv.venta_id AS ref, v.notas AS detalle, CAST(NULL AS TEXT) AS otra
     FROM pagos_ventas pv JOIN ventas v ON v.id = pv.venta_id WHERE pv.metodo_pago <> 'Crédito'
   UNION ALL
@@ -107,7 +109,7 @@ const SQL_MOVIMIENTOS = `
   UNION ALL
   SELECT t.tipo, t.cuenta, t.fecha, t.monto, t.id, t.motivo, t.usuario_nombre FROM ajustes_tesoreria t`;
 
-function concepto(m) {
+export function concepto(m) {
   const d = (m.detalle || '').trim();
   switch (m.tipo) {
     case 'venta': return `Venta #${m.ref}${d && d !== 'Venta desde Terminal POS' ? ' · ' + d : ''}`;
@@ -234,9 +236,11 @@ export async function registrarAjuste(req, res) {
         if (!(monto > 0)) throw Object.assign(new Error('El monto debe ser mayor a 0.'), { status: 400 });
         delta = tipo === 'aporte' ? monto : -monto;
       }
+      // De qué bolsillo (null = aportes y retiros en Ganancia; cuadres en la proporción de la cuenta)
+      const bolsillo = ['reposicion', 'ganancia'].includes(req.body.bolsillo) ? req.body.bolsillo : null;
       await tx.execute(
-        'INSERT INTO ajustes_tesoreria (cuenta, tipo, monto, saldo_antes, saldo_despues, motivo, usuario_id, usuario_nombre) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-        [c.nombre, tipo, delta, antes, antes + delta, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null]);
+        'INSERT INTO ajustes_tesoreria (cuenta, tipo, monto, saldo_antes, saldo_despues, motivo, usuario_id, usuario_nombre, bolsillo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [c.nombre, tipo, delta, antes, antes + delta, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null, bolsillo]);
       await tx.execute('UPDATE cuentas_bancarias SET saldo = saldo + $1 WHERE nombre = $2', [delta, c.nombre]);
       return { delta, saldo_nuevo: antes + delta, moneda: c.moneda };
     });

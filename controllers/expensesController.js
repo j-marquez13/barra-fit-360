@@ -25,6 +25,8 @@ export async function registrarGasto(req, res) {
     }
 
     const metodoPagoFinal = metodo_pago || 'Efectivo COP';
+    // De qué bolsillo sale (null = el de siempre: compras de inventario de Reposición, lo demás de Ganancia)
+    const bolsillo = ['reposicion', 'ganancia'].includes(req.body.bolsillo) ? req.body.bolsillo : null;
 
     // Calcular el monto en COP
     const monto_cop = monto * tasa_cambio;
@@ -38,15 +40,15 @@ export async function registrarGasto(req, res) {
     let result;
     if (isPg) {
       result = await db.execute(
-        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal]
+        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago, bolsillo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal, bolsillo]
       );
     } else {
       const sqlResult = await db.execute(
-        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal]
+        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago, bolsillo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal, bolsillo]
       );
       const rows = await db.query('SELECT * FROM gastos WHERE id = $1', [sqlResult[0].id]);
       result = rows;

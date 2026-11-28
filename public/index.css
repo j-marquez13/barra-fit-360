@@ -4402,3 +4402,38 @@ select.receta-insumo option {
 .men-periodo:empty { display: none; }
 .men-cruce { color: var(--warning); margin-top: 4px; }
 @media (max-width: 520px) { .men-campo, .men-campo-fecha { flex: 1 1 100%; } }
+
+/* Tesorería: bolsillos Reposición / Ganancia */
+#tes-bolsillos { margin-bottom: 14px; }
+.bol-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 6px 0 10px; }
+.bol-tarjeta { border: 1px solid var(--border-glass); border-left: 4px solid var(--warning); border-radius: 12px; padding: 12px 14px; background: rgba(255, 255, 255, 0.02); }
+.bol-tarjeta.bol-gan { border-left-color: var(--success); }
+.bol-tarjeta-titulo { font-weight: 600; font-size: 0.9rem; }
+.bol-tarjeta-titulo small { font-weight: 400; color: var(--color-muted); }
+.bol-tarjeta-valor { font-family: var(--font-title); font-size: 1.4rem; font-weight: 800; margin-top: 2px; }
+.bol-tarjeta-sub { font-size: 0.78rem; color: var(--color-muted); }
+.bol-subtitulo { margin: 14px 0 6px; font-size: 0.95rem; }
+.bol-flujo-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 14px 0 6px; }
+.bol-tabs { display: inline-flex; border: 1px solid var(--border-glass); border-radius: 10px; overflow: hidden; }
+.bol-tab { background: transparent; border: 0; color: var(--color-muted); padding: 6px 14px; font: inherit; font-size: 0.85rem; cursor: pointer; }
+.bol-tab.activo { background: var(--warning); color: #111; font-weight: 700; }
+.bol-tab.activo:last-child { background: var(--success); }
+.bol-flujo { font-size: 0.78rem; }
+.bol-flujo th, .bol-flujo td { white-space: nowrap; }
+.bol-flujo td:first-child, .bol-flujo th:first-child { position: sticky; left: 0; background: var(--bg-card); z-index: 1; }
+.bol-fila-info td { color: var(--color-muted); }
+.bol-fila-cobrar td { color: var(--warning); }
+.bol-fila-alerta td { color: var(--danger); font-weight: 600; }
+.bol-reglas { margin-top: 12px; font-size: 0.85rem; color: var(--color-muted); }
+.bol-reglas summary { cursor: pointer; color: var(--color-text); }
+.bol-reglas li { margin: 4px 0; }
+.bol-orden { display: flex; flex-direction: column; gap: 4px; }
+.bol-orden-item { display: flex; align-items: center; gap: 6px; }
+.bol-orden-item span { flex: 1; }
+.bol-bloque { margin-top: 16px; padding: 12px; border: 1px solid var(--border-glass); border-top: 3px solid var(--warning); border-radius: 12px; }
+.bol-bloque-ganancia { border-top-color: var(--success); }
+.bol-bloque-head { margin-top: 0; }
+.bol-bloque-head .action-btn { width: auto; flex: 0 0 auto; }
+.bol-bloque .bol-tab { padding: 8px 16px; font-size: 0.9rem; }
+.bol-input { width: 120px; max-width: 100%; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 8px; padding: 6px 8px; color: var(--color-text); font: inherit; font-size: 0.85rem; }
+.bol-input:focus { outline: none; border-color: var(--cyan-neon); }

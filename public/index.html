@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=38">
+  <link rel="stylesheet" href="index.css?v=42">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b0f1a">
@@ -250,6 +250,10 @@
         <button class="nav-item" data-view="tesoreria" id="nav-tesoreria">
           <i data-lucide="landmark"></i>
           <span>Tesorería</span>
+        </button>
+        <button class="nav-item" data-view="flujos" id="nav-flujos">
+          <i data-lucide="piggy-bank"></i>
+          <span>Flujos</span>
         </button>
         <button class="nav-item" data-view="usuarios" id="nav-usuarios" style="display:none;">
           <i data-lucide="users"></i>
@@ -1715,6 +1719,33 @@
       </div>
 
       <!-- ============================================ -->
+      <!-- VISTA: FLUJOS — bolsillos Reposición y Ganancia (permiso propio "flujos";   -->
+      <!-- lo llena app3.js, ver bolsillosController.js)                              -->
+      <!-- ============================================ -->
+      <div class="view-panel" id="view-flujos">
+        <div class="module-content">
+          <div class="view-header-row" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <h2>Flujos: Reposición y Ganancia</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="action-btn" onclick="showPasoBolsilloModal()"><i data-lucide="arrow-left-right"></i> Pasar entre bolsillos</button>
+              <button class="action-btn" onclick="showConfigBolsillosModal()"><i data-lucide="settings"></i> Configurar</button>
+            </div>
+          </div>
+          <div class="tes-panel" id="tes-bolsillos">
+            <div class="tes-filtros">
+              <h3 style="margin:0;">Período</h3>
+              <span style="flex:1;"></span>
+              <input type="date" id="flu-desde" class="date-picker">
+              <span class="text-muted">hasta</span>
+              <input type="date" id="flu-hasta" class="date-picker">
+              <button class="action-btn" onclick="loadBolsillos()"><i data-lucide="refresh-cw"></i> Ver</button>
+            </div>
+            <div id="bol-contenido"><div class="loading-cell">Cargando…</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================ -->
       <!-- VISTA 7: USUARIOS (ADMIN)                    -->
       <!-- ============================================ -->
       <div class="view-panel" id="view-usuarios">
@@ -2636,7 +2667,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=80"></script>
+  <script src="app3.js?v=84"></script>
   <script src="whatsapp.js?v=7"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
   <script>

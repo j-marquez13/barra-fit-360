@@ -638,6 +638,7 @@ function switchView(viewName) {
     reportes: 'Reportes & Cierres',
     caja: 'Caja y Gastos',
     tesoreria: 'Tesorería',
+    flujos: 'Flujos: Reposición y Ganancia',
     cierres: 'Historial de Cierres Diarios',
     usuarios: 'Usuarios y Permisos',
     'inventario-mes': 'Inventario del Mes'
@@ -650,6 +651,7 @@ function switchView(viewName) {
   if (viewName === 'reportes') loadCierreDiario();
   if (viewName === 'caja') loadCajaData();
   if (viewName === 'tesoreria') loadTesoreriaData();
+  if (viewName === 'flujos') loadBolsillos();
   if (viewName === 'usuarios') { loadUsuariosData(); cargarEstadoRespaldo(); }
   if (viewName === 'cierres') loadCierresAdmin();
   if (viewName === 'inventario-mes') abrirInventarioCajero();
@@ -4572,6 +4574,352 @@ async function loadMovimientosTesoreria() {
   }
 }
 
+// ============================================
+// BOLSILLOS: Reposición y Ganancia (reemplazan los Excel "Flujo de ingresos"). Se reparten solos:
+// cada día Reposición recibe el costo de lo vendido (primero del efectivo, después de las cuentas
+// virtuales y, si no alcanza, del crédito); el resto va a Ganancia. Ver bolsillosController.js.
+// ============================================
+let bolDatos = null;
+let bolVista = 'reposicion'; // bolsillo que se ve en el flujo diario
+const NOMBRE_BOL = { reposicion: 'Reposición', ganancia: 'Ganancia' };
+
+// Período del módulo Flujos (por defecto, el mes en curso)
+function periodoFlujos() {
+  const d = document.getElementById('flu-desde'), h = document.getElementById('flu-hasta');
+  if (d && !d.value) d.value = localDateStr().slice(0, 8) + '01';
+  if (h && !h.value) h.value = localDateStr();
+  return { desde: d ? d.value : '', hasta: h ? h.value : '' };
+}
+
+// Cuentas para los formularios del módulo (salen del cálculo de los bolsillos: este módulo no
+// necesita el permiso de Tesorería)
+function opcionesCuentasFlujo(seleccion) {
+  return (bolDatos?.saldos || []).map(s =>
+    `<option value="${escHtml(s.cuenta)}" ${s.cuenta === seleccion ? 'selected' : ''}>${escHtml(s.cuenta)} (${escHtml(s.moneda)})</option>`).join('');
+}
+
+async function loadBolsillos() {
+  const cont = document.getElementById('bol-contenido');
+  if (!cont || !STATE.apiOnline) return;
+  const { desde, hasta } = periodoFlujos();
+  try {
+    const res = await fetch(`/api/flujos?desde=${desde}&hasta=${hasta}`);
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'Error');
+    bolDatos = d;
+    pintarBolsillos();
+  } catch (e) {
+    cont.innerHTML = `<div class="loading-cell">No se pudieron calcular los bolsillos: ${escHtml(e.message)}</div>`;
+  }
+}
+
+window.verBolsillo = function (b) { bolVista = b; pintarBolsillos(); };
+
+function pintarBolsillos() {
+  const d = bolDatos;
+  const cont = document.getElementById('bol-contenido');
+  if (!d || !cont) return;
+  if (!d.configurado) {
+    cont.innerHTML = `<div class="inv-aviso">Los bolsillos todavía no están configurados.
+      Toca <strong>Configurar</strong>: elige desde qué día los lleva el sistema y cuánto había en Reposición en cada cuenta ese día.</div>`;
+    return;
+  }
+  const cop = (v) => fmtCuenta(v, 'COP');
+  const vacio = (v) => Math.abs(Number(v) || 0) < 0.005;
+  const celda = (v, moneda) => vacio(v) ? '' : fmtCuenta(v, moneda);
+  const t = d.totales, pc = d.por_cobrar;
+  const ganCobrar = Math.max(0, pc.total_hoy - pc.reposicion_fin);
+
+  const tarjetas = `
+    <div class="bol-tarjetas">
+      <div class="bol-tarjeta bol-rep">
+        <div class="bol-tarjeta-titulo">📦 Reposición <small>para volver a comprar</small></div>
+        <div class="bol-tarjeta-valor">${cop(t.rep_cop)}</div>
+        <div class="bol-tarjeta-sub">${t.rep_usd !== null ? '≈ ' + fmtCuenta(t.rep_usd, 'USD') + ' · ' : ''}por cobrar ${cop(pc.reposicion_fin)}</div>
+      </div>
+      <div class="bol-tarjeta bol-gan">
+        <div class="bol-tarjeta-titulo">💰 Ganancia</div>
+        <div class="bol-tarjeta-valor">${cop(t.gan_cop)}</div>
+        <div class="bol-tarjeta-sub">${t.gan_usd !== null ? '≈ ' + fmtCuenta(t.gan_usd, 'USD') + ' · ' : ''}por cobrar ${cop(ganCobrar)}</div>
+      </div>
+    </div>
+    ${t.incompleto ? '<div class="text-muted" style="font-size:0.8rem;">Falta la tasa de alguna moneda: ese saldo no se sumó al total.</div>' : ''}`;
+
+  // Saldo de cada bolsillo en cada cuenta
+  const filasSaldo = d.saldos.map(s => `
+    <tr><td>${escHtml(s.cuenta)}</td>
+      <td class="font-outfit ${s.fin.rep < -0.004 ? 'text-danger' : ''}">${fmtCuenta(s.fin.rep, s.moneda)}</td>
+      <td class="font-outfit ${s.fin.gan < -0.004 ? 'text-danger' : ''}">${fmtCuenta(s.fin.gan, s.moneda)}</td>
+      <td class="font-outfit" style="font-weight:700;">${fmtCuenta(s.fin.rep + s.fin.gan, s.moneda)}</td></tr>`).join('');
+  const tablaSaldos = `
+    <h4 class="bol-subtitulo">Saldo al ${escHtml(ddmmaaaa(d.periodo.hasta))}</h4>
+    <div class="data-table-container"><table class="data-table">
+      <thead><tr><th>Cuenta</th><th>Reposición</th><th>Ganancia</th><th>Total cuenta</th></tr></thead>
+      <tbody>${filasSaldo}
+        <tr class="bol-fila-cobrar"><td>Por cobrar (clientes)</td><td class="font-outfit">${cop(pc.reposicion_fin)}</td><td class="font-outfit">${cop(ganCobrar)}</td><td class="font-outfit" style="font-weight:700;">${cop(pc.total_hoy)}</td></tr>
+      </tbody></table></div>`;
+
+  // Flujo diario del bolsillo elegido (como la hoja "INGRESOS DIARIOS" del Excel)
+  const k = bolVista === 'reposicion' ? 'rep' : 'gan';
+  const dias = d.diario;
+  const cuentasConMov = d.cuentas.filter(c => dias.some(x => x.entradas[c.nombre]));
+  const fila = (nombre, valores, moneda, clase = '') => {
+    const total = valores.reduce((s, v) => s + (Number(v) || 0), 0);
+    return `<tr class="${clase}"><td>${nombre}</td>${valores.map(v => `<td class="font-outfit">${celda(v, moneda)}</td>`).join('')}<td class="font-outfit" style="font-weight:700;">${celda(total, moneda)}</td></tr>`;
+  };
+  const filasFlujo = [
+    fila('Venta del día', dias.map(x => x.venta), 'COP', 'bol-fila-info'),
+    bolVista === 'reposicion'
+      ? fila('Costo del día (le toca a Reposición)', dias.map(x => x.costo), 'COP', 'bol-fila-info')
+      : fila('Ganancia del día (venta − costo)', dias.map(x => x.ganancia), 'COP', 'bol-fila-info'),
+    ...cuentasConMov.map(c => fila(escHtml(c.nombre), dias.map(x => x.entradas[c.nombre]?.[k] || 0), c.moneda)),
+    fila('Crédito (por cobrar)', dias.map(x => x.credito[k]), 'COP', 'bol-fila-cobrar'),
+    fila('De eso, abonos de clientes (COP)', dias.map(x => x.abonos[k]), 'COP', 'bol-fila-info'),
+    ...(bolVista === 'reposicion' && dias.some(x => x.faltante_reposicion > 0.5)
+      ? [fila('⚠️ Faltó para cubrir el costo', dias.map(x => x.faltante_reposicion), 'COP', 'bol-fila-alerta')] : [])
+  ].join('');
+  const tablaFlujo = `
+    <div class="bol-flujo-head bol-bloque-head">
+      <div class="bol-tabs">
+        ${['reposicion', 'ganancia'].map(b => `<button type="button" class="bol-tab ${bolVista === b ? 'activo' : ''}" onclick="verBolsillo('${b}')">${b === 'reposicion' ? '📦' : '💰'} ${NOMBRE_BOL[b]}</button>`).join('')}
+      </div>
+      <button type="button" class="action-btn btn-primary" onclick="showGastoBolsilloModal('${bolVista}')"><i data-lucide="minus-circle"></i> Registrar gasto de ${NOMBRE_BOL[bolVista]}</button>
+    </div>
+    <h4 class="bol-subtitulo">Lo que entró cada día a ${NOMBRE_BOL[bolVista]}</h4>
+    <div class="data-table-container"><table class="data-table bol-flujo">
+      <thead><tr><th>${NOMBRE_BOL[bolVista]}</th>${dias.map(x => `<th>${ddmm(x.dia)}</th>`).join('')}<th>Total</th></tr></thead>
+      <tbody>${filasFlujo}</tbody></table></div>`;
+
+  // Gastos y salidas del bolsillo elegido (como la tabla de pagos de cada Excel), con el total por cuenta
+  const movsBol = d.movimientos.filter(m => !vacio(m[k]));
+  const pagadoPorCuenta = {};
+  for (const m of movsBol) if (m[k] < 0) pagadoPorCuenta[m.cuenta] = (pagadoPorCuenta[m.cuenta] || 0) + m[k];
+  const monedaCuenta = (n) => (d.saldos.find(s => s.cuenta === n) || {}).moneda || 'COP';
+  const tablaGastos = `
+    <h4 class="bol-subtitulo">Gastos y salidas de ${NOMBRE_BOL[bolVista]}</h4>
+    <div class="data-table-container"><table class="data-table">
+      <thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Monto</th></tr></thead>
+      <tbody>${movsBol.length ? movsBol.slice().reverse().map(m => `
+        <tr><td style="white-space:nowrap;">${escHtml(m.fecha)}</td><td>${escHtml(m.concepto)}</td><td>${escHtml(m.cuenta)}</td>
+          <td class="font-outfit" style="color:${m[k] < 0 ? 'var(--danger)' : 'var(--success)'}; font-weight:600;">${m[k] > 0 ? '+' : ''}${fmtCuenta(m[k], m.moneda)}</td></tr>`).join('')
+        : `<tr><td colspan="4" class="loading-cell">Sin gastos de ${NOMBRE_BOL[bolVista]} en estas fechas. Anótalos con "Registrar gasto de ${NOMBRE_BOL[bolVista]}".</td></tr>`}
+        ${Object.keys(pagadoPorCuenta).length ? `<tr class="tes-saldo-fila"><td colspan="3">Total que salió</td><td class="font-outfit">${Object.entries(pagadoPorCuenta).map(([c, v]) => `${escHtml(c)}: ${fmtCuenta(v, monedaCuenta(c))}`).join('<br>')}</td></tr>` : ''}
+      </tbody></table></div>`;
+
+  // Semanas
+  const tablaSemanas = `
+    <h4 class="bol-subtitulo">Por semana</h4>
+    <div class="data-table-container"><table class="data-table">
+      <thead><tr><th>Semana</th><th>Venta</th><th>Costo (Reposición)</th><th>Ganancia</th></tr></thead>
+      <tbody>${d.semanas.map(s => `<tr><td>${ddmm(s.desde)} al ${ddmm(s.hasta)}</td><td class="font-outfit">${cop(s.venta)}</td><td class="font-outfit">${cop(s.costo)}</td><td class="font-outfit" style="font-weight:700;">${cop(s.ganancia)}</td></tr>`).join('')}
+        <tr class="tes-saldo-fila"><td>Total</td><td class="font-outfit">${cop(d.semanas.reduce((s, x) => s + x.venta, 0))}</td><td class="font-outfit">${cop(d.semanas.reduce((s, x) => s + x.costo, 0))}</td><td class="font-outfit">${cop(d.semanas.reduce((s, x) => s + x.ganancia, 0))}</td></tr>
+      </tbody></table></div>`;
+
+  // Cambios de moneda (Bs -> Binance, etc.) y su diferencial cambiario
+  const tablaCambios = d.cambios.length ? `
+    <h4 class="bol-subtitulo">Cambios de moneda</h4>
+    <div class="data-table-container"><table class="data-table">
+      <thead><tr><th>Fecha</th><th>Cambio</th><th>Diferencia por la tasa del día</th></tr></thead>
+      <tbody>${d.cambios.map(c => `<tr><td>${escHtml(c.fecha)}</td>
+        <td>${fmtCuenta(c.monto_origen, c.moneda_origen)} de ${escHtml(c.origen)} → ${fmtCuenta(c.monto_destino, c.moneda_destino)} a ${escHtml(c.destino)}</td>
+        <td class="font-outfit" style="color:${(c.diferencia_cop || 0) < 0 ? 'var(--danger)' : 'var(--success)'};">${c.diferencia_cop === null ? 'sin tasa' : (c.diferencia_cop > 0 ? '+' : '') + cop(c.diferencia_cop)}</td></tr>`).join('')}
+      </tbody></table></div>` : '';
+
+  const reglas = `
+    <details class="bol-reglas"><summary>¿Cómo se reparte?</summary>
+      <ul>
+        <li>Cada día, <strong>Reposición</strong> recibe el costo de lo vendido. Lo toma de la plata de las ventas del día en este orden: ${d.config.orden_reposicion.map(escHtml).join(' → ')}.</li>
+        <li>Las ventas a crédito van a <strong>Ganancia</strong>. Solo si la plata del día no alcanza para el costo, Reposición completa con crédito (queda "por cobrar" de Reposición).</li>
+        <li>Los abonos de clientes primero le devuelven a Reposición lo que tenga por cobrar; el resto va a Ganancia.</li>
+        <li>Compras de inventario salen de Reposición; nómina, fijos y extras de Ganancia (se puede elegir otro al registrarlos).</li>
+        <li>Transferencias y cambios de moneda se reparten en la proporción que tenga la cuenta. Para mover plata de un bolsillo al otro usa <strong>Pasar entre bolsillos</strong>.</li>
+        <li>Lo lleva el sistema desde el <strong>${escHtml(ddmmaaaa(d.config.fecha_inicio))}</strong>.</li>
+      </ul>
+    </details>`;
+
+  cont.innerHTML = tarjetas + tablaSaldos + `<div class="bol-bloque bol-bloque-${bolVista}">${tablaFlujo}${tablaGastos}</div>` + tablaSemanas + tablaCambios + reglas;
+  lucide.createIcons();
+}
+
+// Registrar un gasto o compra de un bolsillo (sale de la cuenta elegida y de ese bolsillo).
+// Es el mismo registro de gastos de "Caja y Gastos", con el bolsillo ya puesto.
+const CATEGORIAS_GASTO_BOLSILLO = {
+  reposicion: [['REPOSICION', 'Compra de inventario (productos, insumos, bebidas)'], ['FIJO', 'Fijo'], ['EXTRA', 'Extra'], ['NOMINA', 'Nómina'], ['GASTOS', 'Otro gasto']],
+  ganancia: [['FIJO', 'Fijo'], ['EXTRA', 'Extra'], ['NOMINA', 'Nómina'], ['GASTOS', 'Otro gasto'], ['REPOSICION', 'Compra de inventario']]
+};
+window.showGastoBolsilloModal = function (bolsillo) {
+  if (estaSinConexion()) { showToast('Sin conexión. Los gastos necesitan internet.', 'warning'); return; }
+  if (!bolDatos || !bolDatos.configurado) { showToast('Primero configura los bolsillos.', 'warning'); return; }
+  const nombre = NOMBRE_BOL[bolsillo];
+  openGenericModal(`Registrar gasto de ${nombre}`, `
+    <p class="text-muted" style="margin-bottom:12px;">Sale del bolsillo <strong>${nombre}</strong> de la cuenta que elijas.</p>
+    <div class="form-group"><label>Categoría</label><select id="gb-categoria">${CATEGORIAS_GASTO_BOLSILLO[bolsillo].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
+    <div class="form-group"><label>Descripción</label><input type="text" id="gb-descripcion" maxlength="200" placeholder="Ej: 50 unid barritas, leche, bebidas"></div>
+    <div class="form-group"><label>¿De qué cuenta sale?</label><select id="gb-cuenta">${opcionesCuentasFlujo('Efectivo COP')}<option value="Dueño">Pagado por el dueño (no sale de ninguna cuenta)</option></select></div>
+    <div class="form-group"><label id="gb-monto-label">Monto</label><input type="number" step="any" min="0" id="gb-monto" placeholder="0"></div>
+    <div class="inv-aviso" id="gb-info"></div>`, async () => {
+    const cuenta = document.getElementById('gb-cuenta').value;
+    const s = bolDatos.saldos.find(x => x.cuenta === cuenta);
+    const monedaCuenta = s ? s.moneda : 'COP';
+    const moneda = monedaCuenta === 'USDT' ? 'USD' : monedaCuenta;
+    const tasas = STATE.tasasRef || STATE.tasas || {};
+    const tasa = moneda === 'COP' ? 1 : (parseFloat(tasas[moneda]) || 0);
+    const monto = parseFloat(document.getElementById('gb-monto').value) || 0;
+    const descripcion = document.getElementById('gb-descripcion').value.trim();
+    if (!descripcion) { showToast('Escribe qué se compró o pagó.', 'warning'); return; }
+    if (!(monto > 0)) { showToast('Escribe el monto.', 'warning'); return; }
+    if (!(tasa > 0)) { showToast(`Falta la tasa del día de ${moneda}.`, 'warning'); return; }
+    DOM.btnSubmitGeneric.disabled = true;
+    try {
+      const res = await fetch('/api/flujos/gasto', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoria: document.getElementById('gb-categoria').value, descripcion, monto, moneda, tasa_cambio: tasa, metodo_pago: cuenta, bolsillo })
+      });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error || 'No se pudo guardar.');
+      showToast(`Gasto de ${nombre} registrado.`, 'success');
+      closeGenericModal();
+      loadBolsillos();
+    } catch (e) {
+      showToast(e.message, 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="save"></i> Registrar';
+  const info = () => {
+    const cuenta = document.getElementById('gb-cuenta').value;
+    const s = bolDatos.saldos.find(x => x.cuenta === cuenta);
+    document.getElementById('gb-monto-label').textContent = `Monto${s ? ` (en ${s.moneda})` : ' (en COP)'}`;
+    const k = bolsillo === 'reposicion' ? 'rep' : 'gan';
+    document.getElementById('gb-info').innerHTML = s
+      ? `En <strong>${escHtml(s.cuenta)}</strong> hay ${fmtCuenta(s.fin[k], s.moneda)} de ${nombre}.`
+      : 'Lo paga el dueño de su bolsillo: no sale de ninguna cuenta.';
+  };
+  document.getElementById('gb-cuenta').addEventListener('change', info);
+  info();
+  lucide.createIcons();
+};
+
+// Configurar: desde qué día, cuánto había en Reposición en cada cuenta y en qué orden toma la plata
+window.showConfigBolsillosModal = async function () {
+  let c;
+  try {
+    const res = await fetch('/api/flujos/config');
+    c = await res.json();
+    if (!res.ok) throw new Error(c.error || 'Error');
+  } catch (e) { showToast(e.message || 'No se pudo leer la configuración', 'danger'); return; }
+  const cfg = c.config || {};
+  let orden = (c.orden_reposicion || []).slice();
+  openGenericModal('Configurar bolsillos', `
+    <p class="text-muted" style="margin-bottom:12px;">Desde ese día el sistema reparte solo cada venta: el costo va a Reposición y el resto a Ganancia. Escribe cuánto de lo que había en cada cuenta ese día era de <strong>Reposición</strong> (la fila "SALDO" del Excel de reposición); el resto queda en Ganancia.</p>
+    <div class="form-group"><label>Desde qué día lo lleva el sistema</label><input type="date" id="bolcfg-fecha" value="${escHtml(cfg.fecha_inicio || c.fecha)}"></div>
+    <div id="bolcfg-cuentas"><div class="loading-cell">Cargando…</div></div>
+    <div class="form-group"><label>Por cobrar que era de Reposición ese día (COP)</label><input type="number" step="any" min="0" id="bolcfg-cobrar" value="${num0(cfg.reposicion_por_cobrar_inicial)}"></div>
+    <div class="form-group"><label>Orden en que Reposición toma la plata de cada día</label><div id="bolcfg-orden" class="bol-orden"></div></div>`, async () => {
+    const rep = {};
+    document.querySelectorAll('#bolcfg-cuentas input[data-cuenta]').forEach(i => { if (i.value !== '') rep[i.dataset.cuenta] = parseFloat(i.value) || 0; });
+    DOM.btnSubmitGeneric.disabled = true;
+    try {
+      const res = await fetch('/api/flujos/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fecha_inicio: document.getElementById('bolcfg-fecha').value, reposicion_inicial: rep, reposicion_por_cobrar_inicial: parseFloat(document.getElementById('bolcfg-cobrar').value) || 0, orden_reposicion: orden })
+      });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error || 'No se pudo guardar.');
+      showToast('Bolsillos configurados.', 'success');
+      closeGenericModal();
+      loadBolsillos();
+    } catch (e) {
+      showToast(e.message, 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="save"></i> Guardar';
+
+  const pintarCuentas = async () => {
+    const fecha = document.getElementById('bolcfg-fecha').value;
+    const box = document.getElementById('bolcfg-cuentas');
+    try {
+      const r = await fetch(`/api/flujos/config?fecha=${encodeURIComponent(fecha)}`).then(x => x.json());
+      box.innerHTML = `<div class="data-table-container"><table class="data-table">
+        <thead><tr><th>Cuenta</th><th>Había ese día</th><th>De Reposición</th><th>Queda en Ganancia</th></tr></thead>
+        <tbody>${r.cuentas.map(cu => {
+          const v = cfg.reposicion_inicial?.[cu.nombre];
+          return `<tr><td>${escHtml(cu.nombre)}</td><td class="font-outfit">${fmtCuenta(cu.saldo_al_empezar, cu.moneda)}</td>
+            <td><input type="number" step="any" class="bol-input" data-cuenta="${escHtml(cu.nombre)}" data-saldo="${cu.saldo_al_empezar}" data-moneda="${escHtml(cu.moneda)}" value="${v ?? ''}" placeholder="0"></td>
+            <td class="font-outfit" data-gan="${escHtml(cu.nombre)}"></td></tr>`;
+        }).join('')}</tbody></table></div>`;
+      const recalcular = () => box.querySelectorAll('input[data-cuenta]').forEach(i => {
+        const gan = (parseFloat(i.dataset.saldo) || 0) - (parseFloat(i.value) || 0);
+        const td = box.querySelector(`[data-gan="${CSS.escape(i.dataset.cuenta)}"]`);
+        if (td) { td.textContent = fmtCuenta(gan, i.dataset.moneda); td.style.color = gan < -0.004 ? 'var(--danger)' : ''; }
+      });
+      box.querySelectorAll('input[data-cuenta]').forEach(i => i.addEventListener('input', recalcular));
+      recalcular();
+    } catch (e) { box.innerHTML = '<div class="loading-cell">No se pudieron leer los saldos.</div>'; }
+  };
+  const pintarOrden = () => {
+    document.getElementById('bolcfg-orden').innerHTML = orden.map((n, i) => `
+      <div class="bol-orden-item"><span>${i + 1}. ${escHtml(n)}</span>
+        <button type="button" class="action-btn btn-mini" ${i === 0 ? 'disabled' : ''} onclick="moverOrdenBolsillo(${i}, -1)">▲</button>
+        <button type="button" class="action-btn btn-mini" ${i === orden.length - 1 ? 'disabled' : ''} onclick="moverOrdenBolsillo(${i}, 1)">▼</button></div>`).join('');
+  };
+  window.moverOrdenBolsillo = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= orden.length) return;
+    [orden[i], orden[j]] = [orden[j], orden[i]];
+    pintarOrden();
+  };
+  document.getElementById('bolcfg-fecha').addEventListener('change', pintarCuentas);
+  pintarCuentas();
+  pintarOrden();
+  lucide.createIcons();
+};
+const num0 = (v) => Number(v) || 0;
+
+// Pasar plata de un bolsillo al otro (la plata no sale de la cuenta)
+window.showPasoBolsilloModal = function () {
+  if (!bolDatos || !bolDatos.configurado) { showToast('Primero configura los bolsillos.', 'warning'); return; }
+  openGenericModal('Pasar entre bolsillos', `
+    <p class="text-muted" style="margin-bottom:12px;">La plata no sale de la cuenta: solo cambia de bolsillo (como "cambio a ganancia" o "para reposición" en el Excel).</p>
+    <div class="form-group"><label>Cuenta</label><select id="paso-cuenta">${opcionesCuentasFlujo()}</select></div>
+    <div class="usr-roles" style="margin-bottom:12px;">
+      <label class="usr-rol-opcion"><input type="radio" name="paso-desde" value="reposicion" checked><span><strong>De Reposición a Ganancia</strong></span></label>
+      <label class="usr-rol-opcion"><input type="radio" name="paso-desde" value="ganancia"><span><strong>De Ganancia a Reposición</strong></span></label>
+    </div>
+    <div class="inv-aviso" id="paso-info" style="margin-bottom:12px;"></div>
+    <div class="form-group"><label>Monto (en la moneda de la cuenta)</label><input type="number" step="any" min="0" id="paso-monto" placeholder="0"></div>
+    <div class="form-group"><label>Motivo</label><input type="text" id="paso-motivo" maxlength="300" placeholder="Ej: cambio a ganancia"></div>`, async () => {
+    const payload = {
+      cuenta: document.getElementById('paso-cuenta').value,
+      desde: document.querySelector('input[name="paso-desde"]:checked').value,
+      monto: parseFloat(document.getElementById('paso-monto').value) || 0,
+      motivo: document.getElementById('paso-motivo').value
+    };
+    DOM.btnSubmitGeneric.disabled = true;
+    try {
+      const res = await fetch('/api/flujos/mover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const r = await res.json();
+      if (!res.ok) throw new Error(r.error || 'No se pudo guardar.');
+      showToast('Listo: la plata cambió de bolsillo.', 'success');
+      closeGenericModal();
+      loadBolsillos();
+    } catch (e) {
+      showToast(e.message, 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="arrow-left-right"></i> Pasar';
+  const info = () => {
+    const s = bolDatos.saldos.find(x => x.cuenta === document.getElementById('paso-cuenta').value);
+    document.getElementById('paso-info').innerHTML = s
+      ? `En <strong>${escHtml(s.cuenta)}</strong> hay ${fmtCuenta(s.fin.rep, s.moneda)} de Reposición y ${fmtCuenta(s.fin.gan, s.moneda)} de Ganancia.` : '';
+  };
+  document.getElementById('paso-cuenta').addEventListener('change', info);
+  info();
+  lucide.createIcons();
+};
+
 function opcionesCuentas(seleccion) {
   return (tesResumen?.cuentas || STATE.bancos || []).map(c =>
     `<option value="${escHtml(c.nombre)}" ${c.nombre === seleccion ? 'selected' : ''}>${escHtml(c.nombre)} (${escHtml(c.moneda)})</option>`).join('');
@@ -4673,13 +5021,22 @@ window.showTransferenciaModal = function() {
       <label>Motivo / Descripción</label>
       <input type="text" id="trans-motivo" placeholder="Ej. Compra de divisas">
     </div>
+    <div class="form-group">
+      <label>¿De qué bolsillo es esta plata?</label>
+      <select id="trans-bolsillo">
+        <option value="">De los dos, en la proporción que tenga la cuenta</option>
+        <option value="reposicion">Solo de Reposición</option>
+        <option value="ganancia">Solo de Ganancia</option>
+      </select>
+    </div>
   `, async () => {
     const payload = {
       cuenta_origen: document.getElementById('trans-origen').value,
       cuenta_destino: document.getElementById('trans-destino').value,
       monto_origen: parseFloat(document.getElementById('trans-monto').value) || 0,
       tasa_cambio: parseFloat(document.getElementById('trans-tasa').value) || 1,
-      motivo: document.getElementById('trans-motivo').value
+      motivo: document.getElementById('trans-motivo').value,
+      bolsillo: document.getElementById('trans-bolsillo').value || null
     };
     try {
       const res = await fetch('/api/tesoreria/transferir', {
@@ -6314,6 +6671,14 @@ function showAddGastoModal() {
         <option value="Binance">Binance</option>
       </select>
     </div>
+    <div class="form-group" style="margin-top:10px;">
+      <label>¿De qué bolsillo sale?</label>
+      <select id="gasto-bolsillo">
+        <option value="">Automático (compras de inventario: Reposición · lo demás: Ganancia)</option>
+        <option value="reposicion">Reposición</option>
+        <option value="ganancia">Ganancia</option>
+      </select>
+    </div>
     <p style="font-size:0.8rem; color:var(--color-muted); margin-top:5px;">Si es COP, la tasa es 1.</p>
   `, async () => {
     const payload = {
@@ -6322,7 +6687,8 @@ function showAddGastoModal() {
       monto: parseFloat(document.getElementById('gasto-monto').value) || 0,
       moneda: document.getElementById('gasto-moneda').value,
       tasa_cambio: parseFloat(document.getElementById('gasto-tasa').value) || 1,
-      metodo_pago: document.getElementById('gasto-metodo').value
+      metodo_pago: document.getElementById('gasto-metodo').value,
+      bolsillo: document.getElementById('gasto-bolsillo').value || null
     };
     try {
       const res = await fetch('/api/gastos', {
@@ -7254,7 +7620,8 @@ const MODULOS_USUARIO = [
   { id: 'credito', nombre: 'Cuentas por Cobrar', desc: 'Ventas a crédito y abonos' },
   { id: 'inventario', nombre: 'Inventario', desc: 'Insumos, productos, recetas y compras' },
   { id: 'reportes', nombre: 'Reportes', desc: 'Cierres diario, semanal, mensual e historial' },
-  { id: 'tesoreria', nombre: 'Tesorería', desc: 'Saldos de bancos y transferencias' }
+  { id: 'tesoreria', nombre: 'Tesorería', desc: 'Saldos de bancos y transferencias' },
+  { id: 'flujos', nombre: 'Flujos', desc: 'Bolsillos de Reposición y Ganancia, y sus gastos' }
 ];
 let usuariosCache = [];
 

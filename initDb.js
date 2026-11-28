@@ -139,6 +139,7 @@ export async function initializeDatabase() {
       await db.execute('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS activo INTEGER NOT NULL DEFAULT 1');
       await crearTablaAjustesTesoreria();
       await crearTablaAplicacionesAbono();
+      await crearTablasBolsillos();
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fecha_anulacion TIMESTAMP');
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS detalle_declarado TEXT');
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS revision TEXT');
@@ -752,6 +753,7 @@ async function runMigrations() {
   try { await db.execute('ALTER TABLE usuarios ADD COLUMN activo INTEGER NOT NULL DEFAULT 1'); } catch (e) { /* ya existe */ }
   await crearTablaAjustesTesoreria();
   await crearTablaAplicacionesAbono();
+  await crearTablasBolsillos();
   // Cuándo se anuló cada venta (para la lista de movimientos de Tesorería)
   try { await db.execute('ALTER TABLE ventas ADD COLUMN fecha_anulacion TIMESTAMP'); } catch (e) { /* ya existe */ }
   // Pagos que el cajero agregó uno por uno en el cierre (para el ticket del turno)
@@ -1040,6 +1042,31 @@ async function crearTablaAplicacionesAbono() {
     monto_cop ${pg ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL
   )`);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_abonos_aplicaciones_abono ON abonos_aplicaciones (abono_id)');
+}
+
+// Bolsillos de la tesorería: Reposición (el costo de lo vendido, para volver a comprar) y
+// Ganancia (el resto). Lo que entra se reparte solo; aquí se guarda:
+// - movimientos_bolsillo: plata que se pasa de un bolsillo al otro dentro de la misma cuenta.
+// - columna "bolsillo" en gastos, transferencias y ajustes: de qué bolsillo sale (NULL = el de
+//   siempre: compras de inventario de Reposición, lo demás de Ganancia; transferencias y cuadres
+//   en la misma proporción que tenga la cuenta).
+async function crearTablasBolsillos() {
+  const pg = !!usePostgres;
+  await db.execute(`CREATE TABLE IF NOT EXISTS movimientos_bolsillo (
+    id ${pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT'},
+    cuenta TEXT NOT NULL,
+    desde TEXT NOT NULL,
+    hacia TEXT NOT NULL,
+    monto ${pg ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL,
+    motivo TEXT NOT NULL,
+    usuario_id INTEGER,
+    usuario_nombre TEXT,
+    fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`);
+  for (const tabla of ['gastos', 'movimientos_tesoreria', 'ajustes_tesoreria']) {
+    if (pg) await db.execute(`ALTER TABLE ${tabla} ADD COLUMN IF NOT EXISTS bolsillo TEXT`);
+    else { try { await db.execute(`ALTER TABLE ${tabla} ADD COLUMN bolsillo TEXT`); } catch (e) { /* ya existe */ } }
+  }
 }
 
 // Tesorería: cuadres con la realidad, aportes y retiros del dueño (no son ventas ni gastos)

@@ -12,6 +12,7 @@ import { listarGastos, registrarGasto } from './controllers/expensesController.j
 import { estadoCaja, abrirCaja, cerrarCaja, cierreDia, listarCierresAdmin, ticketTurnoAdmin, verificarArqueo, turnosDelPeriodo } from './controllers/cashierController.js';
 import { revisionCierre, guardarRevisionCierre } from './controllers/revisionController.js';
 import { getSaldos, transferirFondos, getResumen, getMovimientos, registrarAjuste } from './controllers/treasuryController.js';
+import { getBolsillos, getConfigBolsillos, guardarConfigBolsillosHttp, moverEntreBolsillos } from './controllers/bolsillosController.js';
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
 import { initializeDatabase } from './initDb.js';
@@ -85,6 +86,8 @@ const credito = requirePermiso('credito');
 const caja = requirePermiso('caja');
 const tesoreria = requirePermiso('tesoreria');
 const pos = requirePermiso('pos');
+// Flujos (bolsillos Reposición / Ganancia): módulo aparte, para el usuario que maneja la plata
+const flujos = requirePermiso('flujos');
 
 // ============================================
 // TASA DE CAMBIO DEL DÍA (la fija solo el administrador)
@@ -254,7 +257,7 @@ app.post('/api/admin/inventario-mensual/:id/ajustar', requireAdmin, ajustarInven
 // Roles: "Administrador" (acceso total; su clave autoriza anulaciones e inventario) o "Cajero"
 // (solo los módulos marcados). Un cajero nunca tiene "acceso total": eso lo convertía en
 // administrador a medias (veía todo, pero su clave no autorizaba nada).
-const MODULOS_CAJERO = ['pos', 'inventario', 'credito', 'reportes', 'caja', 'tesoreria'];
+const MODULOS_CAJERO = ['pos', 'inventario', 'credito', 'reportes', 'caja', 'tesoreria', 'flujos'];
 function permisosSegunRol(rol, permisos) {
   if (rol === 'Administrador') return ['all'];
   return [...new Set((Array.isArray(permisos) ? permisos : ['pos', 'caja']).filter(p => MODULOS_CAJERO.includes(p)))];
@@ -580,6 +583,13 @@ app.post('/api/tesoreria/transferir', tesoreria, transferirFondos);
 app.get('/api/tesoreria/resumen', tesoreria, getResumen);
 app.get('/api/tesoreria/movimientos', tesoreria, getMovimientos);
 app.post('/api/tesoreria/ajuste', requireAdmin, registrarAjuste); // cuadre, aporte o retiro
+// Flujos: bolsillos Reposición / Ganancia (se reparten solos; ver bolsillosController.js).
+// Permiso propio "flujos" (los administradores siempre pasan).
+app.get('/api/flujos', flujos, getBolsillos);
+app.get('/api/flujos/config', flujos, getConfigBolsillos);
+app.post('/api/flujos/config', flujos, guardarConfigBolsillosHttp);
+app.post('/api/flujos/mover', flujos, moverEntreBolsillos);
+app.post('/api/flujos/gasto', flujos, registrarGasto); // gasto de un bolsillo (mismo registro que Caja y Gastos)
 
 // ============================================
 // RUTAS DE WHATSAPP (RECORDATORIOS AUTOMÁTICOS)
