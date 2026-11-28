@@ -32,6 +32,24 @@ export function localDate() {
 }
 
 /**
+ * Fecha local válida para registrar algo con fecha pasada (AAAA-MM-DD, no futura).
+ */
+export function fechaPasadaValida(fecha) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha || '') && fecha >= '2020-01-01' && fecha <= localDate();
+}
+
+/**
+ * Valor para guardar en una columna TIMESTAMP "ese día local a esa hora" (Venezuela).
+ * PostgreSQL guarda la hora local tal cual; SQLite guarda en UTC (como CURRENT_TIMESTAMP).
+ * Uso: registrar con su fecha real compras o gastos que se anotaron después.
+ */
+export function marcaLocal(fecha, hora = '12:00:00') {
+  if (isPostgres()) return `${fecha} ${hora}`;
+  const d = new Date(`${fecha}T${hora}${TZ_OFFSET < 0 ? '-' : '+'}${String(Math.abs(TZ_OFFSET)).padStart(2, '0')}:00`);
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/**
  * Retorna si estamos usando PostgreSQL o SQLite.
  */
 export function isPostgres() {

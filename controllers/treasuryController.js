@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { isPostgres, dateExpr, localDate } from '../db.js';
+import { isPostgres, dateExpr, localDate, fechaPasadaValida, marcaLocal } from '../db.js';
 import { obtenerTasas } from '../tasas.js';
 
 /**
@@ -38,6 +38,11 @@ export async function transferirFondos(req, res) {
       return res.status(400).json({ error: 'El monto y la tasa de cambio deben ser números mayores a 0.' });
     }
     const monto_destino = montoOrigen * tasa;
+    // Fecha real (AAAA-MM-DD) para un cambio que se hizo otro día; si no, ahora
+    if (req.body.fecha && !fechaPasadaValida(req.body.fecha)) {
+      return res.status(400).json({ error: 'La fecha no es válida (no puede ser futura).' });
+    }
+    const fechaAnterior = req.body.fecha && req.body.fecha !== localDate() ? req.body.fecha : null;
 
     await db.transaction(async (tx) => {
       const cuentas = await tx.query('SELECT nombre FROM cuentas_bancarias WHERE nombre IN ($1, $2)', [cuenta_origen, cuenta_destino]);
@@ -48,9 +53,9 @@ export async function transferirFondos(req, res) {
       // `trg_tesoreria_transferencia` al insertar; no se debe hacer un UPDATE
       // manual aquí para evitar mover el dinero dos veces.
       await tx.execute(
-        `INSERT INTO movimientos_tesoreria (cuenta_origen, cuenta_destino, monto_origen, monto_destino, tasa_cambio, motivo, bolsillo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [cuenta_origen, cuenta_destino, montoOrigen, monto_destino, tasa, motivo, bolsillo]
+        `INSERT INTO movimientos_tesoreria (cuenta_origen, cuenta_destino, monto_origen, monto_destino, tasa_cambio, motivo, bolsillo${fechaAnterior ? ', fecha' : ''})
+         VALUES ($1, $2, $3, $4, $5, $6, $7${fechaAnterior ? ', $8' : ''})`,
+        [cuenta_origen, cuenta_destino, montoOrigen, monto_destino, tasa, motivo, bolsillo, ...(fechaAnterior ? [marcaLocal(fechaAnterior)] : [])]
       );
     });
 
@@ -238,9 +243,15 @@ export async function registrarAjuste(req, res) {
       }
       // De qué bolsillo (null = aportes y retiros en Ganancia; cuadres en la proporción de la cuenta)
       const bolsillo = ['reposicion', 'ganancia'].includes(req.body.bolsillo) ? req.body.bolsillo : null;
+      // Fecha real (AAAA-MM-DD) de un aporte o retiro de otro día (los cuadres son siempre de hoy)
+      if (req.body.fecha && (tipo === 'ajuste' || !fechaPasadaValida(req.body.fecha))) {
+        throw Object.assign(new Error('Fecha no válida (los cuadres van con la fecha de hoy).'), { status: 400 });
+      }
+      const fechaAnterior = req.body.fecha && req.body.fecha !== localDate() ? req.body.fecha : null;
       await tx.execute(
-        'INSERT INTO ajustes_tesoreria (cuenta, tipo, monto, saldo_antes, saldo_despues, motivo, usuario_id, usuario_nombre, bolsillo) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-        [c.nombre, tipo, delta, antes, antes + delta, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null, bolsillo]);
+        `INSERT INTO ajustes_tesoreria (cuenta, tipo, monto, saldo_antes, saldo_despues, motivo, usuario_id, usuario_nombre, bolsillo${fechaAnterior ? ', fecha' : ''})
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${fechaAnterior ? ', $10' : ''})`,
+        [c.nombre, tipo, delta, antes, antes + delta, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null, bolsillo, ...(fechaAnterior ? [marcaLocal(fechaAnterior)] : [])]);
       await tx.execute('UPDATE cuentas_bancarias SET saldo = saldo + $1 WHERE nombre = $2', [delta, c.nombre]);
       return { delta, saldo_nuevo: antes + delta, moneda: c.moneda };
     });

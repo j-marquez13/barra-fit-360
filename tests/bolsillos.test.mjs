@@ -131,6 +131,22 @@ x = await api('POST', '/api/flujos/gasto', { categoria: 'FIJO', descripcion: 'Pa
 d = await bols();
 check('gasto desde Flujos: sale de Ganancia', x.status === 201 && near(saldoDe(d, 'Efectivo COP').gan, antes.gan - 2500) && near(saldoDe(d, 'Efectivo COP').rep, antes.rep), { status: x.status, antes, despues: saldoDe(d, 'Efectivo COP') });
 
+// Registrar con la fecha real (compras y cambios que se anotaron después)
+const ayer = new Date(Date.now() - 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+const manana = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+x = await api('POST', '/api/flujos/gasto', { categoria: 'REPOSICION', descripcion: 'Barritas de ayer', monto: 4321, moneda: 'COP', tasa_cambio: 1, metodo_pago: 'Efectivo COP', bolsillo: 'reposicion', fecha: ayer }, t);
+const movAyer = (await api('GET', `/api/tesoreria/movimientos?desde=${ayer}&hasta=${ayer}`, null, t)).data.movimientos;
+const movHoy = (await api('GET', `/api/tesoreria/movimientos?desde=${hoy}&hasta=${hoy}`, null, t)).data.movimientos;
+check('gasto con fecha de ayer: queda ayer, no hoy', x.status === 201 && movAyer.some(m => /Barritas de ayer/.test(m.concepto)) && !movHoy.some(m => /Barritas de ayer/.test(m.concepto)), { status: x.status });
+x = await api('POST', '/api/flujos/gasto', { categoria: 'FIJO', descripcion: 'futuro', monto: 1, moneda: 'COP', tasa_cambio: 1, metodo_pago: 'Efectivo COP', bolsillo: 'ganancia', fecha: manana }, t);
+check('gasto con fecha futura: no se acepta', x.status === 400, x);
+x = await api('POST', '/api/tesoreria/transferir', { cuenta_origen: 'Efectivo COP', cuenta_destino: 'Efectivo USD', monto_origen: 8000, tasa_cambio: 0.00025, motivo: 'cambio de ayer', bolsillo: 'ganancia', fecha: ayer }, t);
+const cambioAyer = (await api('GET', `/api/tesoreria/movimientos?desde=${ayer}&hasta=${ayer}&cuenta=Efectivo%20USD`, null, t)).data.movimientos;
+check('cambio de moneda con fecha de ayer', x.status === 201 && cambioAyer.some(m => /cambio de ayer/.test(m.concepto) && Math.abs(m.monto - 2) < 0.001), { status: x.status, cambioAyer });
+x = await api('POST', '/api/flujos/mover', { cuenta: 'Efectivo COP', desde: 'ganancia', monto: 100, motivo: 'para reposición (ayer)', fecha: ayer }, t);
+check('pasar entre bolsillos con fecha de ayer', x.status === 201, x);
+await cuadraConTesoreria('con lo registrado con fecha de ayer');
+
 // Permiso aparte: Flujos solo para quien lo tenga (los cajeros con Tesorería no lo ven)
 x = await api('POST', '/api/flujos/config', { fecha_inicio: hoy }, null);
 check('sin sesión no se puede configurar', x.status === 401 || x.status === 403, x.status);

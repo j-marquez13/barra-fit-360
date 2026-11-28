@@ -4753,6 +4753,7 @@ window.showGastoBolsilloModal = function (bolsillo) {
   const nombre = NOMBRE_BOL[bolsillo];
   openGenericModal(`Registrar gasto de ${nombre}`, `
     <p class="text-muted" style="margin-bottom:12px;">Sale del bolsillo <strong>${nombre}</strong> de la cuenta que elijas.</p>
+    <div class="form-group"><label>Fecha</label><input type="date" id="gb-fecha" class="date-picker" value="${localDateStr()}" max="${localDateStr()}"></div>
     <div class="form-group"><label>Categoría</label><select id="gb-categoria">${CATEGORIAS_GASTO_BOLSILLO[bolsillo].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select></div>
     <div class="form-group"><label>Descripción</label><input type="text" id="gb-descripcion" maxlength="200" placeholder="Ej: 50 unid barritas, leche, bebidas"></div>
     <div class="form-group"><label>¿De qué cuenta sale?</label><select id="gb-cuenta">${opcionesCuentasFlujo('Efectivo COP')}<option value="Dueño">Pagado por el dueño (no sale de ninguna cuenta)</option></select></div>
@@ -4773,7 +4774,7 @@ window.showGastoBolsilloModal = function (bolsillo) {
     try {
       const res = await fetch('/api/flujos/gasto', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ categoria: document.getElementById('gb-categoria').value, descripcion, monto, moneda, tasa_cambio: tasa, metodo_pago: cuenta, bolsillo })
+        body: JSON.stringify({ categoria: document.getElementById('gb-categoria').value, descripcion, monto, moneda, tasa_cambio: tasa, metodo_pago: cuenta, bolsillo, fecha: document.getElementById('gb-fecha').value || undefined })
       });
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || 'No se pudo guardar.');
@@ -4882,6 +4883,7 @@ window.showPasoBolsilloModal = function () {
   if (!bolDatos || !bolDatos.configurado) { showToast('Primero configura los bolsillos.', 'warning'); return; }
   openGenericModal('Pasar entre bolsillos', `
     <p class="text-muted" style="margin-bottom:12px;">La plata no sale de la cuenta: solo cambia de bolsillo (como "cambio a ganancia" o "para reposición" en el Excel).</p>
+    <div class="form-group"><label>Fecha</label><input type="date" id="paso-fecha" class="date-picker" value="${localDateStr()}" max="${localDateStr()}"></div>
     <div class="form-group"><label>Cuenta</label><select id="paso-cuenta">${opcionesCuentasFlujo()}</select></div>
     <div class="usr-roles" style="margin-bottom:12px;">
       <label class="usr-rol-opcion"><input type="radio" name="paso-desde" value="reposicion" checked><span><strong>De Reposición a Ganancia</strong></span></label>
@@ -4894,7 +4896,8 @@ window.showPasoBolsilloModal = function () {
       cuenta: document.getElementById('paso-cuenta').value,
       desde: document.querySelector('input[name="paso-desde"]:checked').value,
       monto: parseFloat(document.getElementById('paso-monto').value) || 0,
-      motivo: document.getElementById('paso-motivo').value
+      motivo: document.getElementById('paso-motivo').value,
+      fecha: document.getElementById('paso-fecha').value || undefined
     };
     DOM.btnSubmitGeneric.disabled = true;
     try {

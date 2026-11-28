@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import { fechaPasadaValida, marcaLocal, localDate } from '../db.js';
 
 /**
  * Controlador de Gastos Operacionales y Nómina
@@ -15,7 +16,9 @@ export async function listarGastos(req, res) {
   }
 }
 
-// POST /api/gastos
+// POST /api/gastos (también /api/flujos/gasto)
+// { categoria, descripcion, monto, moneda, tasa_cambio, metodo_pago, bolsillo?, fecha? }
+// fecha (AAAA-MM-DD, opcional): para anotar una compra o gasto de un día anterior con su fecha real.
 export async function registrarGasto(req, res) {
   try {
     const { categoria, descripcion, monto, moneda, tasa_cambio, metodo_pago } = req.body;
@@ -23,35 +26,38 @@ export async function registrarGasto(req, res) {
     if (!categoria || !descripcion || !monto || !moneda || !tasa_cambio) {
       return res.status(400).json({ error: 'Faltan campos obligatorios' });
     }
+    if (req.body.fecha && !fechaPasadaValida(req.body.fecha)) {
+      return res.status(400).json({ error: 'La fecha no es válida (no puede ser futura).' });
+    }
 
     const metodoPagoFinal = metodo_pago || 'Efectivo COP';
     // De qué bolsillo sale (null = el de siempre: compras de inventario de Reposición, lo demás de Ganancia)
     const bolsillo = ['reposicion', 'ganancia'].includes(req.body.bolsillo) ? req.body.bolsillo : null;
+    // Con fecha de un día anterior se guarda ese día al mediodía y no se cuelga del turno abierto
+    const fechaAnterior = req.body.fecha && req.body.fecha !== localDate() ? req.body.fecha : null;
 
     // Calcular el monto en COP
     const monto_cop = monto * tasa_cambio;
 
     // Buscar sesión de caja activa
-    const openSession = await db.query("SELECT id FROM sesiones_caja WHERE fecha_cierre IS NULL AND estado = 'Abierta' ORDER BY id DESC LIMIT 1");
-    const sesion_caja_id = openSession.length > 0 ? openSession[0].id : null;
+    let sesion_caja_id = null;
+    if (!fechaAnterior) {
+      const openSession = await db.query("SELECT id FROM sesiones_caja WHERE fecha_cierre IS NULL AND estado = 'Abierta' ORDER BY id DESC LIMIT 1");
+      sesion_caja_id = openSession.length > 0 ? openSession[0].id : null;
+    }
 
-    // Para SQLite
+    const cols = ['sesion_caja_id', 'categoria', 'descripcion', 'monto', 'moneda', 'tasa_cambio', 'monto_cop', 'metodo_pago', 'bolsillo'];
+    const vals = [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal, bolsillo];
+    if (fechaAnterior) { cols.push('fecha'); vals.push(marcaLocal(fechaAnterior)); }
+    const marcas = cols.map((_, i) => '$' + (i + 1)).join(', ');
+
     const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
     let result;
     if (isPg) {
-      result = await db.execute(
-        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago, bolsillo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal, bolsillo]
-      );
+      result = await db.execute(`INSERT INTO gastos (${cols.join(', ')}) VALUES (${marcas}) RETURNING *`, vals);
     } else {
-      const sqlResult = await db.execute(
-        `INSERT INTO gastos (sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago, bolsillo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [sesion_caja_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodoPagoFinal, bolsillo]
-      );
-      const rows = await db.query('SELECT * FROM gastos WHERE id = $1', [sqlResult[0].id]);
-      result = rows;
+      const sqlResult = await db.execute(`INSERT INTO gastos (${cols.join(', ')}) VALUES (${marcas})`, vals);
+      result = await db.query('SELECT * FROM gastos WHERE id = $1', [sqlResult[0].id]);
     }
 
     res.status(201).json({ mensaje: 'Gasto registrado correctamente', gasto: result[0] });

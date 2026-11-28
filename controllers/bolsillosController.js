@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { isPostgres, dateExpr, localDate } from '../db.js';
+import { isPostgres, dateExpr, localDate, fechaPasadaValida, marcaLocal } from '../db.js';
 import { obtenerTasas } from '../tasas.js';
 import { SQL_MOVIMIENTOS, concepto } from './treasuryController.js';
 import { pendientesTodos } from '../deudas.js';
@@ -422,9 +422,12 @@ export async function moverEntreBolsillos(req, res) {
     if (!motivo) return res.status(400).json({ error: 'Escribe el motivo.' });
     const c = (await db.query('SELECT nombre FROM cuentas_bancarias WHERE nombre = $1', [cuenta]))[0];
     if (!c) return res.status(400).json({ error: 'La cuenta no existe.' });
+    if (req.body.fecha && !fechaPasadaValida(req.body.fecha)) return res.status(400).json({ error: 'La fecha no es válida (no puede ser futura).' });
+    const fechaAnterior = req.body.fecha && req.body.fecha !== localDate() ? req.body.fecha : null;
     const hacia = desde === 'reposicion' ? 'ganancia' : 'reposicion';
-    await db.execute('INSERT INTO movimientos_bolsillo (cuenta, desde, hacia, monto, motivo, usuario_id, usuario_nombre) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [c.nombre, desde, hacia, monto, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null]);
+    await db.execute(`INSERT INTO movimientos_bolsillo (cuenta, desde, hacia, monto, motivo, usuario_id, usuario_nombre${fechaAnterior ? ', fecha' : ''})
+      VALUES ($1, $2, $3, $4, $5, $6, $7${fechaAnterior ? ', $8' : ''})`,
+      [c.nombre, desde, hacia, monto, motivo.slice(0, 300), req.usuario?.usuario_id || null, req.usuario?.nombre || null, ...(fechaAnterior ? [marcaLocal(fechaAnterior)] : [])]);
     return res.status(201).json({ ok: true });
   } catch (err) {
     console.error('Error moviendo entre bolsillos:', err);
