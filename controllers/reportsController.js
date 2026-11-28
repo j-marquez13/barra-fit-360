@@ -1,6 +1,7 @@
 import * as db from '../db.js';
-import { localDate, dateExpr, dateAgo, isPostgres } from '../db.js';
+import { localDate, localNow, dateExpr, dateAgo, isPostgres } from '../db.js';
 import { nombresOpciones, opcionesDeLinea, idsOpciones, limpiarOpcion } from '../deudas.js';
+import { resumenTurno, fechaLocal } from './cashierController.js';
 
 // Fecha y hora de Venezuela para mostrar (PostgreSQL guarda hora local; SQLite, UTC)
 function fechaHora(v) {
@@ -339,11 +340,14 @@ export async function cierreSemanal(req, res) {
 
 // GET /api/reportes/cierre-rango — Resumen de un rango de fechas personalizado
 // Query params: desde (YYYY-MM-DD), hasta (YYYY-MM-DD), turno_desde (Mañana|Tarde|Completo), turno_hasta (Mañana|Tarde|Completo)
+// sesion_desde / sesion_hasta (id de sesiones_caja): el periodo empieza en la apertura de ese turno
+// y/o termina en su cierre (o ahora, si sigue abierto), en vez de a las 00:00 / 23:59 de la fecha.
+// Así un turno que cruza de un mes a otro cuenta entero en el mes que se elija.
 export async function cierreRango(req, res) {
   try {
-    const hasta = req.query.hasta || localDate();
+    let hasta = req.query.hasta || localDate();
     // Default: últimos 7 días si no se envía 'desde'
-    const desde = req.query.desde || (() => {
+    let desde = req.query.desde || (() => {
       const d = new Date(hasta + 'T12:00:00');
       d.setDate(d.getDate() - 6);
       return d.toISOString().slice(0, 10);
@@ -353,15 +357,45 @@ export async function cierreRango(req, res) {
 
     const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
 
+    // Turno de inicio / turno final (opcionales)
+    const idDesde = parseInt(req.query.sesion_desde, 10) || null;
+    const idHasta = parseInt(req.query.sesion_hasta, 10) || null;
+    let inicio = null, fin = null;
+    if (idDesde || idHasta) {
+      const ids = [idDesde, idHasta].filter(Boolean);
+      const ses = await db.query(
+        `SELECT id, turno, nombre_cajero, fecha_apertura, fecha_cierre FROM sesiones_caja WHERE id IN (${ids.map((_, i) => '$' + (i + 1)).join(', ')})`,
+        ids
+      );
+      inicio = idDesde ? ses.find(s => Number(s.id) === idDesde) : null;
+      fin = idHasta ? ses.find(s => Number(s.id) === idHasta) : null;
+      if ((idDesde && !inicio) || (idHasta && !fin)) {
+        return res.status(400).json({ error: 'No se encontró el turno de inicio o el turno final.' });
+      }
+      if (inicio && fin && Number(inicio.id) > Number(fin.id)) {
+        return res.status(400).json({ error: 'El turno de inicio es posterior al turno final.' });
+      }
+    }
+
+    // Filtro del periodo para cualquier columna de fecha. Con turno, se compara la hora exacta:
+    // fecha_apertura está en el mismo formato que las demás fechas; fecha_cierre se guarda en hora
+    // local, y en SQLite las demás están en UTC (+4 h), igual que en el ticket del turno.
+    const finTurnoExpr = isPg ? '$2::timestamp' : "datetime(replace(substr($2, 1, 19), 'T', ' '), '+4 hours')";
+    const rango = (col) => `${inicio ? `${col} >= $1` : `${dateExpr(col)} >= $1`} AND ${fin ? `${col} <= ${finTurnoExpr}` : `${dateExpr(col)} <= $2`}`;
+    const valorDesde = inicio ? inicio.fecha_apertura : desde;
+    const valorHasta = fin ? (fin.fecha_cierre || localNow()) : hasta;
+    if (inicio) desde = fechaLocal(inicio.fecha_apertura);
+    if (fin) hasta = fechaLocal(fin.fecha_cierre) || localDate();
+
     // Build date filter for ventas/pagos
-    const dateFilterVentas = `${dateExpr('v.fecha')} >= $1 AND ${dateExpr('v.fecha')} <= $2`;
-    const dateFilterGastos = `${dateExpr('fecha')} >= $1 AND ${dateExpr('fecha')} <= $2`;
-    const dateFilterAbonos = `${dateExpr('a.fecha')} >= $1 AND ${dateExpr('a.fecha')} <= $2`;
+    const dateFilterVentas = rango('v.fecha');
+    const dateFilterGastos = rango('fecha');
+    const dateFilterAbonos = rango('a.fecha');
 
     // Optional turno filter: cross-reference with sesiones_caja if turno specified
     let turnoJoin = '';
     let turnoCondition = '';
-    const params = [desde, hasta];
+    const params = [valorDesde, valorHasta];
     let paramIdx = 3;
 
     if (turnoDesde || turnoHasta) {
@@ -378,7 +412,7 @@ export async function cierreRango(req, res) {
       }
     }
 
-    const baseParams = [desde, hasta]; // Queries that don't need turno
+    const baseParams = [valorDesde, valorHasta]; // Queries that don't need turno
 
     // 1. Resumen general del rango
     const resumenQuery = `
@@ -458,8 +492,8 @@ export async function cierreRango(req, res) {
     const mermasResumen = await db.query(`
       SELECT COALESCE(SUM(COALESCE(m.costo, m.cantidad * i.costo_unitario)), 0) as total_mermas
       FROM mermas m JOIN insumos i ON m.insumo_id = i.id
-      WHERE ${dateExpr('m.fecha')} >= $1 AND ${dateExpr('m.fecha')} <= $2 AND m.descontar_ganancia = ${mermaFlag}
-    `, [desde, hasta]);
+      WHERE ${rango('m.fecha')} AND m.descontar_ganancia = ${mermaFlag}
+    `, baseParams);
     const totalMermas = parseFloat(mermasResumen[0]?.total_mermas || 0);
 
     // 6. Top productos
@@ -482,8 +516,20 @@ export async function cierreRango(req, res) {
 
     const creditos = await ventasACredito(`${dateFilterVentas} ${turnoCondition}`, params, turnoJoin);
 
+    // Cuántos turnos entran en el periodo (solo cuando empieza y termina en un turno)
+    let totalTurnos = null;
+    if (inicio && fin) {
+      const [c] = await db.query('SELECT COUNT(*) AS n FROM sesiones_caja WHERE id >= $1 AND id <= $2', [inicio.id, fin.id]);
+      totalTurnos = parseInt(c?.n || 0, 10);
+    }
+
     return res.json({
-      periodo: { desde, hasta, turno_desde: turnoDesde, turno_hasta: turnoHasta },
+      periodo: {
+        desde, hasta, turno_desde: turnoDesde, turno_hasta: turnoHasta,
+        inicio: inicio ? resumenTurno(inicio) : null,
+        fin: fin ? resumenTurno(fin) : null,
+        total_turnos: totalTurnos
+      },
       creditos,
       resumen: {
         total_transacciones: parseInt(resumenRango[0]?.total_transacciones || 0),

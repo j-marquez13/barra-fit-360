@@ -1404,6 +1404,21 @@
               </div>
             </div>
 
+            <!-- Turno en que empieza y termina el mes (para los turnos que cruzan de un mes a otro; lo llena app3.js) -->
+            <div class="report-section" style="padding: 15px;">
+              <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+                <div style="flex: 1; min-width: 220px;">
+                  <label class="input-label" for="men-turno-desde" style="display:block; margin-bottom:4px; font-size:0.85em; color:var(--color-muted);">El mes empieza en el turno</label>
+                  <select id="men-turno-desde" class="date-picker" style="width:100%; padding:8px 10px;"></select>
+                </div>
+                <div style="flex: 1; min-width: 220px;">
+                  <label class="input-label" for="men-turno-hasta" style="display:block; margin-bottom:4px; font-size:0.85em; color:var(--color-muted);">El mes termina en el turno</label>
+                  <select id="men-turno-hasta" class="date-picker" style="width:100%; padding:8px 10px;"></select>
+                </div>
+              </div>
+              <div id="men-periodo" style="margin-top:10px; font-size:0.9em; line-height:1.5;"></div>
+            </div>
+
             <!-- KPIs Mensual con métricas completas -->
             <div class="kpi-grid" id="kpi-grid-mensual">
               <div class="kpi-card kpi-ventas">
@@ -2572,7 +2587,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=77"></script>
+  <script src="app3.js?v=78"></script>
   <script src="whatsapp.js?v=7"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
   <script>

@@ -484,6 +484,10 @@ checkApiHealth();
       document.getElementById(`report-${target}`).classList.add('active');
       if (target === 'errores') loadErroresCierre();
       if (target === 'sabores') loadSabores();
+      if (target === 'mensual' && STATE.apiOnline) {
+        const mes = document.getElementById('mensual-mes')?.value;
+        if (mes && turnosMesCache.mes !== mes) cargarTurnosMes(mes);
+      }
     });
   });
 
@@ -541,6 +545,8 @@ checkApiHealth();
   document.getElementById('btn-load-cierre')?.addEventListener('click', loadCierreDiario);
   document.getElementById('btn-load-semanal')?.addEventListener('click', loadCierreSemanal);
   document.getElementById('btn-load-mensual')?.addEventListener('click', loadCierreMensual);
+  // Al cambiar de mes se vuelven a listar los turnos para elegir dónde empieza y termina
+  document.getElementById('mensual-mes')?.addEventListener('change', (e) => { if (STATE.apiOnline) cargarTurnosMes(e.target.value); });
   document.getElementById('btn-load-historial')?.addEventListener('click', loadHistorial);
   document.getElementById('hist-buscar')?.addEventListener('input', () => pintarHistorial());
   document.getElementById('hist-metodo')?.addEventListener('change', () => pintarHistorial());
@@ -3713,18 +3719,100 @@ async function loadCierreSemanal() {
 }
 
 // ============== CIERRE MENSUAL ==============
+// Primer y último día del mes (AAAA-MM)
+function limitesMes(mesValue) {
+  const [year, month] = mesValue.split('-').map(Number);
+  const mm = String(month).padStart(2, '0');
+  const lastDay = new Date(year, month, 0).getDate();
+  return { desde: `${year}-${mm}-01`, hasta: `${year}-${mm}-${String(lastDay).padStart(2, '0')}` };
+}
+function sumarDias(fecha, dias) {
+  const d = new Date(fecha + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+const ddmm = (f) => f ? `${String(f).slice(8, 10)}/${String(f).slice(5, 7)}` : '';
+const ddmmaaaa = (f) => f ? `${ddmm(f)}/${String(f).slice(0, 4)}` : '';
+
+// "31/10 · Tarde · Ana · 19:00 → 01/11 01:10"
+function textoTurnoMes(t) {
+  const cierre = t.abierta ? 'abierto' : (t.fecha_cierre !== t.fecha_apertura ? `${ddmm(t.fecha_cierre)} ${t.hora_cierre || ''}` : (t.hora_cierre || '—'));
+  return `${ddmm(t.fecha_apertura)} · ${t.turno} · ${t.cajero} · ${t.hora_apertura || '—'} → ${cierre}`;
+}
+
+// Turnos alrededor del mes, para elegir en cuál empieza y en cuál termina (los que cruzan de un
+// mes a otro se pueden mandar a uno u otro). Por defecto: el primer y el último turno que abrieron en el mes.
+let turnosMesCache = { mes: null, turnos: [] };
+async function cargarTurnosMes(mesValue) {
+  const selDesde = document.getElementById('men-turno-desde');
+  const selHasta = document.getElementById('men-turno-hasta');
+  if (!selDesde || !selHasta || !mesValue) return;
+  const { desde, hasta } = limitesMes(mesValue);
+  let turnos = [];
+  try {
+    const r = await fetch(`/api/reportes/turnos?desde=${sumarDias(desde, -5)}&hasta=${sumarDias(hasta, 5)}`);
+    if (r.ok) turnos = (await r.json()).turnos || [];
+  } catch (e) {
+    console.error('Error cargando los turnos del mes:', e);
+  }
+  turnosMesCache = { mes: mesValue, turnos };
+  const etiqueta = (t) => {
+    const m = String(t.fecha_apertura || '').slice(0, 7);
+    return textoTurnoMes(t) + (m < mesValue ? ' (mes anterior)' : m > mesValue ? ' (mes siguiente)' : '');
+  };
+  const opciones = turnos.map(t => `<option value="${t.id}">${escHtml(etiqueta(t))}</option>`).join('');
+  selDesde.innerHTML = `<option value="">Por fecha: desde el ${ddmmaaaa(desde)} 00:00</option>` + opciones;
+  selHasta.innerHTML = `<option value="">Por fecha: hasta el ${ddmmaaaa(hasta)} 23:59</option>` + opciones;
+  const delMes = turnos.filter(t => t.fecha_apertura >= desde && t.fecha_apertura <= hasta);
+  selDesde.value = delMes.length ? String(delMes[0].id) : '';
+  selHasta.value = delMes.length ? String(delMes[delMes.length - 1].id) : '';
+  document.getElementById('men-periodo').innerHTML = '';
+}
+
+// Línea "Este cierre va del ... al ..." y aviso de los turnos que cruzan de un mes a otro
+function pintarPeriodoMes(p, mesValue) {
+  const el = document.getElementById('men-periodo');
+  if (!el || !p) return;
+  const quien = (t) => `Turno ${escHtml(t.turno)} · ${escHtml(t.cajero)}`;
+  const ini = p.inicio
+    ? `<strong>${ddmmaaaa(p.inicio.fecha_apertura)} ${escHtml(p.inicio.hora_apertura || '')}</strong> (${quien(p.inicio)})`
+    : `<strong>${ddmmaaaa(p.desde)} 00:00</strong>`;
+  const fin = p.fin
+    ? (p.fin.abierta
+      ? `<strong>ahora</strong> (${quien(p.fin)}, todavía abierto)`
+      : `<strong>${ddmmaaaa(p.fin.fecha_cierre)} ${escHtml(p.fin.hora_cierre || '')}</strong> (${quien(p.fin)})`)
+    : `<strong>${ddmmaaaa(p.hasta)} 23:59</strong>`;
+  let html = `📅 Este cierre va del ${ini} al ${fin}${p.total_turnos ? ` · ${p.total_turnos} turno(s)` : ''}.`;
+  const cruces = (turnosMesCache.mes === mesValue ? turnosMesCache.turnos : []).filter(t => {
+    const mesApertura = String(t.fecha_apertura || '').slice(0, 7);
+    const mesCierre = String(t.fecha_cierre || localDateStr()).slice(0, 7);
+    return mesApertura !== mesCierre && (mesApertura === mesValue || mesCierre === mesValue);
+  });
+  html += cruces.map(t => `<div style="color:var(--warning); margin-top:4px;">⚠️ Cruce de mes: el ${quien(t)} abrió el ${ddmmaaaa(t.fecha_apertura)} ${escHtml(t.hora_apertura || '')} y ${t.abierta ? 'sigue abierto' : `cerró el ${ddmmaaaa(t.fecha_cierre)} ${escHtml(t.hora_cierre || '')}`}. Elige arriba en qué mes cuenta.</div>`).join('');
+  el.innerHTML = html;
+}
+
 async function loadCierreMensual() {
   if (!STATE.apiOnline) return;
   try {
     const mesValue = document.getElementById('mensual-mes').value; // formato YYYY-MM
     if (!mesValue) return;
-    const [year, month] = mesValue.split('-').map(Number);
-    const desde = `${year}-${String(month).padStart(2, '0')}-01`;
-    // Último día del mes
-    const lastDay = new Date(year, month, 0).getDate();
-    const hasta = `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const { desde, hasta } = limitesMes(mesValue);
 
-    const data = await fetch(`/api/reportes/cierre-rango?desde=${desde}&hasta=${hasta}`).then(r => r.json());
+    if (turnosMesCache.mes !== mesValue) await cargarTurnosMes(mesValue);
+    const sesionDesde = document.getElementById('men-turno-desde')?.value || '';
+    const sesionHasta = document.getElementById('men-turno-hasta')?.value || '';
+    let url = `/api/reportes/cierre-rango?desde=${desde}&hasta=${hasta}`;
+    if (sesionDesde) url += `&sesion_desde=${encodeURIComponent(sesionDesde)}`;
+    if (sesionHasta) url += `&sesion_hasta=${encodeURIComponent(sesionHasta)}`;
+
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok) {
+      showToast(data.error || 'Error al cargar el cierre mensual', 'danger');
+      return;
+    }
+    pintarPeriodoMes(data.periodo, mesValue);
     pintarCreditosReporte('creditos-mensual', data.creditos, false);
 
     const ingresos = data.resumen.ingresos_totales_cop || 0;

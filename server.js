@@ -9,7 +9,7 @@ import { createClient, getClients, getClientDetails, processAbono, getPendientes
 import { getInsumos, createInsumo, updateInsumo, restockInsumo, getMermas, createMerma, toggleMermaGanancia, getProductos, createProducto, updateProducto, deleteProducto, deleteInsumo, getValorizacionInventario, getOrdenCompra, confirmarOrdenCompra, listarOrdenesCompra, getOrdenCompraDetalle, recibirOrdenCompra, borrarOrdenCompra, getProductoReceta, getRecetasBase, createRecetaBase, updateRecetaBase, deleteRecetaBase, toggleRecetaBaseBatido } from './controllers/inventoryController.js';
 import { cierreDiario, cierreSemanal, cierreRango, historialVentas, erroresCierre, saboresMasVendidos } from './controllers/reportsController.js';
 import { listarGastos, registrarGasto } from './controllers/expensesController.js';
-import { estadoCaja, abrirCaja, cerrarCaja, cierreDia, listarCierresAdmin, ticketTurnoAdmin, verificarArqueo } from './controllers/cashierController.js';
+import { estadoCaja, abrirCaja, cerrarCaja, cierreDia, listarCierresAdmin, ticketTurnoAdmin, verificarArqueo, turnosDelPeriodo } from './controllers/cashierController.js';
 import { revisionCierre, guardarRevisionCierre } from './controllers/revisionController.js';
 import { getSaldos, transferirFondos, getResumen, getMovimientos, registrarAjuste } from './controllers/treasuryController.js';
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
@@ -201,6 +201,7 @@ app.post('/api/clientes/:id/deuda', credito, registrarDeuda);
 app.get('/api/reportes/cierre-diario', reportes, cierreDiario);
 app.get('/api/reportes/cierre-semanal', reportes, cierreSemanal);
 app.get('/api/reportes/cierre-rango', reportes, cierreRango);
+app.get('/api/reportes/turnos', reportes, turnosDelPeriodo);
 app.get('/api/reportes/ventas', reportes, historialVentas);
 app.get('/api/reportes/errores-cierre', reportes, erroresCierre);
 app.get('/api/reportes/sabores', reportes, saboresMasVendidos);

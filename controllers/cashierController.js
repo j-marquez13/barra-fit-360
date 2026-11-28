@@ -277,6 +277,54 @@ export function horaLocal(v) {
   return isNaN(d) ? s.slice(11, 16) : enCaracas(d);
 }
 
+// Fecha local de Venezuela (AAAA-MM-DD) de una fecha de sesiones_caja, con las mismas reglas que horaLocal.
+export function fechaLocal(v) {
+  if (!v) return null;
+  const enCaracas = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/Caracas' });
+  if (v instanceof Date) return enCaracas(v);
+  const s = String(v);
+  if (s.includes('T')) return s.slice(0, 10);
+  const d = new Date(s.replace(' ', 'T') + 'Z');
+  return isNaN(d) ? s.slice(0, 10) : enCaracas(d);
+}
+
+// Datos de un turno para mostrarlo: cuándo abrió y cerró (fecha y hora local), turno y cajero.
+export function resumenTurno(s) {
+  return {
+    id: s.id,
+    turno: s.turno || '—',
+    cajero: s.nombre_cajero || 'Cajero',
+    abierta: !s.fecha_cierre,
+    fecha_apertura: fechaLocal(s.fecha_apertura),
+    hora_apertura: horaLocal(s.fecha_apertura),
+    fecha_cierre: fechaLocal(s.fecha_cierre),
+    hora_cierre: horaLocal(s.fecha_cierre)
+  };
+}
+
+// GET /api/reportes/turnos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD — Turnos (abiertos y cerrados) que
+// abrieron en ese rango, en orden. El cierre mensual los usa para elegir en qué turno empieza y
+// termina el mes cuando un turno cruza de un mes a otro.
+export async function turnosDelPeriodo(req, res) {
+  try {
+    const { desde, hasta } = req.query;
+    const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+    if (!esFecha(desde) || !esFecha(hasta)) {
+      return res.status(400).json({ error: 'Indica desde y hasta en formato AAAA-MM-DD.' });
+    }
+    const rows = await db.query(`
+      SELECT id, turno, nombre_cajero, fecha_apertura, fecha_cierre
+      FROM sesiones_caja
+      WHERE ${dateExpr('fecha_apertura')} >= $1 AND ${dateExpr('fecha_apertura')} <= $2
+      ORDER BY fecha_apertura ASC, id ASC
+    `, [desde, hasta]);
+    return res.json({ turnos: rows.map(resumenTurno) });
+  } catch (error) {
+    console.error('Error al listar los turnos del periodo:', error);
+    return res.status(500).json({ error: 'Error al obtener los turnos.' });
+  }
+}
+
 // Tasa de los pagos de un método: la guardada en cada pago. Si todos usaron la misma, esa;
 // si hubo varias en el periodo, el promedio ponderado. En COP siempre es 1.
 function tasaDePagos(r) {
