@@ -510,17 +510,42 @@ export async function cierreRango(req, res) {
     const ventasCreditoCop = parseFloat(creditoRango[0]?.total_credito_cop || 0);
     const ventasContadoCop = Math.max(0, totalVentas - ventasCreditoCop);
     const costoProduccion = topProductos.reduce((sum, p) => sum + parseFloat(p.costo_total || 0), 0);
-    // Los gastos operacionales se manejan desde tesorería, no restan de la utilidad
-    const utilidadNeta = totalVentas - costoProduccion - totalMermas;
+    // Ganancia de ventas = lo facturado (contado + crédito) - costo de lo vendido (incluye lo vendido
+    // a crédito, que también salió del inventario). Es lo mismo que guarda cada ticket de turno.
+    // La utilidad neta además descuenta las mermas marcadas para restar de la ganancia.
+    // Los gastos operacionales y la reposición se manejan desde tesorería, no restan de la utilidad.
+    const gananciaVentas = totalVentas - costoProduccion;
+    const utilidadNeta = gananciaVentas - totalMermas;
     const margenUtilidad = totalVentas > 0 ? Math.round((utilidadNeta / totalVentas) * 10000) / 100 : 0;
 
     const creditos = await ventasACredito(`${dateFilterVentas} ${turnoCondition}`, params, turnoJoin);
 
-    // Cuántos turnos entran en el periodo (solo cuando empieza y termina en un turno)
-    let totalTurnos = null;
-    if (inicio && fin) {
-      const [c] = await db.query('SELECT COUNT(*) AS n FROM sesiones_caja WHERE id >= $1 AND id <= $2', [inicio.id, fin.id]);
-      totalTurnos = parseInt(c?.n || 0, 10);
+    // Cuadre con los tickets de turno: suma de lo que guardó cada cierre de caja del periodo.
+    // Con turno de inicio/fin: los turnos entre ambos; por fecha: los que abrieron en esas fechas.
+    // (No aplica con el filtro viejo de turno del cierre semanal.)
+    let cuadreTurnos = null;
+    if (!turnoDesde && !turnoHasta) {
+      const conds = [], ps = [];
+      if (inicio) { ps.push(inicio.id); conds.push(`id >= $${ps.length}`); } else { ps.push(desde); conds.push(`${dateExpr('fecha_apertura')} >= $${ps.length}`); }
+      if (fin) { ps.push(fin.id); conds.push(`id <= $${ps.length}`); } else { ps.push(hasta); conds.push(`${dateExpr('fecha_apertura')} <= $${ps.length}`); }
+      const [t] = await db.query(`
+        SELECT
+          COALESCE(SUM(CASE WHEN estado = 'Cerrada' THEN 1 ELSE 0 END), 0) AS cerrados,
+          COALESCE(SUM(CASE WHEN estado = 'Cerrada' THEN 0 ELSE 1 END), 0) AS abiertos,
+          COALESCE(SUM(total_ventas_cop), 0) AS ventas,
+          COALESCE(SUM(total_ventas_credito_cop), 0) AS credito,
+          COALESCE(SUM(costo_produccion), 0) AS costo,
+          COALESCE(SUM(utilidad_neta), 0) AS ganancia
+        FROM sesiones_caja WHERE ${conds.join(' AND ')}
+      `, ps);
+      cuadreTurnos = {
+        turnos_cerrados: parseInt(t?.cerrados || 0, 10),
+        turnos_abiertos: parseInt(t?.abiertos || 0, 10),
+        ventas_cop: parseFloat(t?.ventas || 0),
+        credito_cop: parseFloat(t?.credito || 0),
+        costo_cop: parseFloat(t?.costo || 0),
+        ganancia_cop: parseFloat(t?.ganancia || 0)
+      };
     }
 
     return res.json({
@@ -528,9 +553,10 @@ export async function cierreRango(req, res) {
         desde, hasta, turno_desde: turnoDesde, turno_hasta: turnoHasta,
         inicio: inicio ? resumenTurno(inicio) : null,
         fin: fin ? resumenTurno(fin) : null,
-        total_turnos: totalTurnos
+        total_turnos: cuadreTurnos ? cuadreTurnos.turnos_cerrados + cuadreTurnos.turnos_abiertos : null
       },
       creditos,
+      cuadre_turnos: cuadreTurnos,
       resumen: {
         total_transacciones: parseInt(resumenRango[0]?.total_transacciones || 0),
         ingresos_totales_cop: ventasContadoCop,
@@ -542,6 +568,7 @@ export async function cierreRango(req, res) {
         reposicion_stock_cop: totalReposicion,
         costo_cortesias: costoCortesias,
         mermas_descontadas: totalMermas,
+        ganancia_ventas_cop: gananciaVentas,
         utilidad_neta: utilidadNeta,
         margen_utilidad_pct: margenUtilidad
       },

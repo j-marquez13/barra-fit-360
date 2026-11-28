@@ -4386,3 +4386,19 @@ select.receta-insumo option {
 .sabor-barra { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
 .sabor-barra span { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--cyan-neon), var(--success)); }
 .sabor-veces { font-family: var(--font-title); min-width: 28px; text-align: right; }
+
+/* Cierre mensual: dónde empieza y termina (día, turno y cajero por separado) */
+.men-limite { padding: 10px 0; }
+.men-limite + .men-limite { border-top: 1px solid var(--border-glass); }
+.men-limite-titulo { font-weight: 600; font-size: 0.9rem; margin-bottom: 6px; }
+.men-limite-campos { display: flex; flex-wrap: wrap; gap: 10px; }
+.men-campo { flex: 1 1 150px; min-width: 0; }
+.men-campo-fecha { flex: 0 1 160px; }
+.men-campo label { display: block; margin-bottom: 4px; font-size: 0.8em; color: var(--color-muted); }
+.men-campo .date-picker { width: 100%; padding: 8px 10px; font-size: 0.85rem; }
+.men-limite-info { margin-top: 6px; font-size: 0.85em; color: var(--color-muted); }
+.men-limite-info.men-error { color: var(--danger); }
+.men-periodo { margin-top: 10px; font-size: 0.9em; line-height: 1.5; }
+.men-periodo:empty { display: none; }
+.men-cruce { color: var(--warning); margin-top: 4px; }
+@media (max-width: 520px) { .men-campo, .men-campo-fecha { flex: 1 1 100%; } }

@@ -484,9 +484,8 @@ checkApiHealth();
       document.getElementById(`report-${target}`).classList.add('active');
       if (target === 'errores') loadErroresCierre();
       if (target === 'sabores') loadSabores();
-      if (target === 'mensual' && STATE.apiOnline) {
-        const mes = document.getElementById('mensual-mes')?.value;
-        if (mes && turnosMesCache.mes !== mes) cargarTurnosMes(mes);
+      if (target === 'mensual' && STATE.apiOnline && !document.getElementById('men-ini-fecha')?.value) {
+        prepararLimitesMes(document.getElementById('mensual-mes')?.value);
       }
     });
   });
@@ -545,8 +544,14 @@ checkApiHealth();
   document.getElementById('btn-load-cierre')?.addEventListener('click', loadCierreDiario);
   document.getElementById('btn-load-semanal')?.addEventListener('click', loadCierreSemanal);
   document.getElementById('btn-load-mensual')?.addEventListener('click', loadCierreMensual);
-  // Al cambiar de mes se vuelven a listar los turnos para elegir dónde empieza y termina
-  document.getElementById('mensual-mes')?.addEventListener('change', (e) => { if (STATE.apiOnline) cargarTurnosMes(e.target.value); });
+  // Cierre mensual: al cambiar de mes se ponen el día 1 y el último día; cada lado (empieza /
+  // termina) tiene día, turno y cajero por separado
+  document.getElementById('mensual-mes')?.addEventListener('change', (e) => { if (STATE.apiOnline) prepararLimitesMes(e.target.value); });
+  ['ini', 'fin'].forEach(lado => {
+    document.getElementById(`men-${lado}-fecha`)?.addEventListener('change', () => { if (STATE.apiOnline) cargarLimiteMes(lado, false); });
+    document.getElementById(`men-${lado}-turno`)?.addEventListener('change', () => { pintarCajerosLimite(lado); pintarLimiteMes(lado); });
+    document.getElementById(`men-${lado}-cajero`)?.addEventListener('change', () => pintarLimiteMes(lado));
+  });
   document.getElementById('btn-load-historial')?.addEventListener('click', loadHistorial);
   document.getElementById('hist-buscar')?.addEventListener('input', () => pintarHistorial());
   document.getElementById('hist-metodo')?.addEventListener('change', () => pintarHistorial());
@@ -3640,19 +3645,20 @@ async function loadCierreSemanal() {
     const data = await fetch(url).then(r => r.json());
     pintarCreditosReporte('creditos-semanal', data.creditos, true);
 
-    const ingresos = data.resumen.ingresos_totales_cop || 0;
-    const costo = data.resumen.costo_produccion || 0;
-    const gastos = data.resumen.gastos_operacionales || 0;
-    const utilidad = data.resumen.utilidad_neta || 0;
-    const margen = data.resumen.margen_utilidad_pct || 0;
+    // Ventas del período = todo lo facturado (contado + crédito), igual que el costo y la ganancia
+    const r = data.resumen;
+    const costo = r.costo_produccion || 0;
+    const utilidad = r.utilidad_neta || 0;
+    const mermas = r.mermas_descontadas || 0;
 
-    document.getElementById('kpi-ventas-sem').textContent = `$${ingresos.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-trans-sem').textContent = `${data.resumen.total_transacciones} transacciones`;
-    document.getElementById('kpi-costo-sem').textContent = `$${costo.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-gastos-sem-sub').textContent = `Cortesías: $${(data.resumen.costo_cortesias || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} | Mermas: -$${(data.resumen.mermas_descontadas || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-utilidad-sem').textContent = `$${utilidad.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-margen-sem').textContent = `Margen: ${margen}%`;
+    document.getElementById('kpi-ventas-sem').textContent = pesosReporte(r.total_ventas_cop);
+    document.getElementById('kpi-trans-sem').textContent = `Contado ${pesosReporte(r.ingresos_totales_cop)} · Crédito ${pesosReporte(r.ventas_credito_cop)} · ${r.total_transacciones} ventas`;
+    document.getElementById('kpi-costo-sem').textContent = pesosReporte(costo);
+    document.getElementById('kpi-gastos-sem-sub').textContent = `De todo lo vendido, incluye crédito${r.costo_cortesias ? ` · Cortesías aparte ${pesosReporte(r.costo_cortesias)}` : ''}`;
+    document.getElementById('kpi-utilidad-sem').textContent = pesosReporte(utilidad);
+    document.getElementById('kpi-margen-sem').textContent = `Ventas − costo ${pesosReporte(r.ganancia_ventas_cop ?? (r.total_ventas_cop - costo))}${mermas ? ` · Mermas −${pesosReporte(mermas)}` : ''} · Margen ${r.margen_utilidad_pct || 0}%`;
     document.getElementById('kpi-utilidad-sem').style.color = utilidad >= 0 ? 'var(--success)' : 'var(--danger)';
+    pintarCuadreTurnos('cuadre-semanal', data);
 
     // Chart de barras
     const chartContainer = document.getElementById('chart-ventas-semana');
@@ -3734,43 +3740,110 @@ function sumarDias(fecha, dias) {
 const ddmm = (f) => f ? `${String(f).slice(8, 10)}/${String(f).slice(5, 7)}` : '';
 const ddmmaaaa = (f) => f ? `${ddmm(f)}/${String(f).slice(0, 4)}` : '';
 
-// "31/10 · Tarde · Ana · 19:00 → 01/11 01:10"
-function textoTurnoMes(t) {
-  const cierre = t.abierta ? 'abierto' : (t.fecha_cierre !== t.fecha_apertura ? `${ddmm(t.fecha_cierre)} ${t.hora_cierre || ''}` : (t.hora_cierre || '—'));
-  return `${ddmm(t.fecha_apertura)} · ${t.turno} · ${t.cajero} · ${t.hora_apertura || '—'} → ${cierre}`;
-}
+// Dónde empieza ("ini") y termina ("fin") el cierre: día, turno y cajero por separado.
+// Con turno o cajero, el periodo se corta a la hora exacta en que abrió (inicio) o cerró (fin)
+// ese turno; sin ellos, va de las 00:00 del día de inicio a las 23:59 del día final.
+const TURNOS_CAJA = ['Mañana', 'Tarde', 'Completo'];
+const limitesMen = { ini: { fecha: null, turnos: [] }, fin: { fecha: null, turnos: [] } };
 
-// Turnos alrededor del mes, para elegir en cuál empieza y en cuál termina (los que cruzan de un
-// mes a otro se pueden mandar a uno u otro). Por defecto: el primer y el último turno que abrieron en el mes.
-let turnosMesCache = { mes: null, turnos: [] };
-async function cargarTurnosMes(mesValue) {
-  const selDesde = document.getElementById('men-turno-desde');
-  const selHasta = document.getElementById('men-turno-hasta');
-  if (!selDesde || !selHasta || !mesValue) return;
-  const { desde, hasta } = limitesMes(mesValue);
-  let turnos = [];
+async function turnosEntre(desde, hasta) {
   try {
-    const r = await fetch(`/api/reportes/turnos?desde=${sumarDias(desde, -5)}&hasta=${sumarDias(hasta, 5)}`);
-    if (r.ok) turnos = (await r.json()).turnos || [];
+    const r = await fetch(`/api/reportes/turnos?desde=${desde}&hasta=${hasta}`);
+    if (r.ok) return (await r.json()).turnos || [];
   } catch (e) {
-    console.error('Error cargando los turnos del mes:', e);
+    console.error('Error cargando los turnos:', e);
   }
-  turnosMesCache = { mes: mesValue, turnos };
-  const etiqueta = (t) => {
-    const m = String(t.fecha_apertura || '').slice(0, 7);
-    return textoTurnoMes(t) + (m < mesValue ? ' (mes anterior)' : m > mesValue ? ' (mes siguiente)' : '');
-  };
-  const opciones = turnos.map(t => `<option value="${t.id}">${escHtml(etiqueta(t))}</option>`).join('');
-  selDesde.innerHTML = `<option value="">Por fecha: desde el ${ddmmaaaa(desde)} 00:00</option>` + opciones;
-  selHasta.innerHTML = `<option value="">Por fecha: hasta el ${ddmmaaaa(hasta)} 23:59</option>` + opciones;
-  const delMes = turnos.filter(t => t.fecha_apertura >= desde && t.fecha_apertura <= hasta);
-  selDesde.value = delMes.length ? String(delMes[0].id) : '';
-  selHasta.value = delMes.length ? String(delMes[delMes.length - 1].id) : '';
-  document.getElementById('men-periodo').innerHTML = '';
+  return [];
 }
 
-// Línea "Este cierre va del ... al ..." y aviso de los turnos que cruzan de un mes a otro
-function pintarPeriodoMes(p, mesValue) {
+// Cajeros que tuvieron turno ese día (solo los del turno elegido, si hay uno)
+function pintarCajerosLimite(lado) {
+  const selT = document.getElementById(`men-${lado}-turno`);
+  const selC = document.getElementById(`men-${lado}-cajero`);
+  const previo = selC.value;
+  const cajeros = [...new Set(limitesMen[lado].turnos.filter(t => !selT.value || t.turno === selT.value).map(t => t.cajero))];
+  selC.innerHTML = '<option value="">Cualquier cajero</option>' + cajeros.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+  selC.value = cajeros.includes(previo) ? previo : '';
+}
+
+// Lee los turnos del día elegido y llena turno y cajero. Con "porDefecto" deja elegido el
+// primer turno del día (inicio) o el último (fin); si no, mantiene lo que había si ese día existe.
+async function cargarLimiteMes(lado, porDefecto) {
+  const fecha = document.getElementById(`men-${lado}-fecha`).value;
+  const selT = document.getElementById(`men-${lado}-turno`);
+  const turnos = fecha ? await turnosEntre(fecha, fecha) : [];
+  if (document.getElementById(`men-${lado}-fecha`).value !== fecha) return; // cambiaron el día mientras cargaba
+  limitesMen[lado] = { fecha, turnos };
+  const previo = selT.value;
+  const nombres = [...new Set([...TURNOS_CAJA, ...turnos.map(t => t.turno)])];
+  const hubo = (n) => turnos.some(t => t.turno === n);
+  const todoElDia = lado === 'ini' ? 'Todo el día (desde las 00:00)' : 'Todo el día (hasta las 23:59)';
+  selT.innerHTML = `<option value="">${todoElDia}</option>` +
+    nombres.map(n => `<option value="${escHtml(n)}"${hubo(n) ? '' : ' disabled'}>${escHtml(n)}${hubo(n) ? '' : ' (no hubo)'}</option>`).join('');
+  if (porDefecto) {
+    const t = lado === 'ini' ? turnos[0] : turnos[turnos.length - 1];
+    selT.value = t ? t.turno : '';
+  } else {
+    selT.value = hubo(previo) ? previo : '';
+  }
+  pintarCajerosLimite(lado);
+  pintarLimiteMes(lado);
+}
+
+// El turno exacto que queda con día + turno + cajero ({ sesion: null } = todo el día)
+function turnoDelLimite(lado) {
+  const { fecha, turnos } = limitesMen[lado];
+  const turno = document.getElementById(`men-${lado}-turno`).value;
+  const cajero = document.getElementById(`men-${lado}-cajero`).value;
+  if (!turno && !cajero) return { sesion: null };
+  const m = turnos.filter(t => (!turno || t.turno === turno) && (!cajero || t.cajero === cajero));
+  if (!m.length) return { error: `El ${ddmmaaaa(fecha)} no hubo turno${turno ? ' ' + turno : ''}${cajero ? ' de ' + cajero : ''}.` };
+  return { sesion: lado === 'ini' ? m[0] : m[m.length - 1] };
+}
+
+// Debajo de cada lado: desde/hasta qué hora exacta queda el cierre
+function pintarLimiteMes(lado) {
+  const info = document.getElementById(`men-${lado}-info`);
+  if (!info) return;
+  const fecha = limitesMen[lado].fecha;
+  const r = turnoDelLimite(lado);
+  info.classList.toggle('men-error', !!r.error);
+  if (!fecha) { info.textContent = 'Elige el día.'; return; }
+  if (r.error) { info.textContent = '⚠️ ' + r.error; return; }
+  const t = r.sesion;
+  if (!t) {
+    info.textContent = lado === 'ini' ? `Desde el ${ddmmaaaa(fecha)} a las 00:00.` : `Hasta el ${ddmmaaaa(fecha)} a las 23:59.`;
+  } else if (lado === 'ini') {
+    info.textContent = `Desde que abrió el turno ${t.turno} de ${t.cajero}: ${ddmmaaaa(t.fecha_apertura)} a las ${t.hora_apertura || '—'}.`;
+  } else {
+    info.textContent = t.abierta
+      ? `Hasta ahora: el turno ${t.turno} de ${t.cajero} sigue abierto.`
+      : `Hasta que cerró el turno ${t.turno} de ${t.cajero}: ${ddmmaaaa(t.fecha_cierre)} a las ${t.hora_cierre || '—'}.`;
+  }
+}
+
+// Al elegir otro mes: del día 1 al último día, con el primer turno del día 1 y el último del último día
+async function prepararLimitesMes(mesValue) {
+  if (!mesValue || !document.getElementById('men-ini-fecha')) return;
+  const { desde, hasta } = limitesMes(mesValue);
+  document.getElementById('men-ini-fecha').value = desde;
+  document.getElementById('men-fin-fecha').value = hasta;
+  document.getElementById('men-periodo').innerHTML = '';
+  await Promise.all([cargarLimiteMes('ini', true), cargarLimiteMes('fin', true)]);
+}
+
+// Turnos que abrieron un día y cerraron otro justo en el borde del periodo (inicio o fin)
+async function crucesDelPeriodo(desde, hasta) {
+  const [alInicio, alFinal] = await Promise.all([turnosEntre(sumarDias(desde, -5), desde), turnosEntre(sumarDias(hasta, -5), hasta)]);
+  const porId = new Map([...alInicio, ...alFinal].map(t => [t.id, t]));
+  return [...porId.values()].filter(t => {
+    const ap = t.fecha_apertura, ci = t.fecha_cierre || localDateStr();
+    return (ap < desde && ci >= desde) || (ap <= hasta && ci > hasta);
+  });
+}
+
+// Línea "Este cierre va del ... al ..." y, por cada cruce, si ese turno entra completo, en parte o no entra
+function pintarPeriodoMes(p, cruces) {
   const el = document.getElementById('men-periodo');
   if (!el || !p) return;
   const quien = (t) => `Turno ${escHtml(t.turno)} · ${escHtml(t.cajero)}`;
@@ -3783,13 +3856,62 @@ function pintarPeriodoMes(p, mesValue) {
       : `<strong>${ddmmaaaa(p.fin.fecha_cierre)} ${escHtml(p.fin.hora_cierre || '')}</strong> (${quien(p.fin)})`)
     : `<strong>${ddmmaaaa(p.hasta)} 23:59</strong>`;
   let html = `📅 Este cierre va del ${ini} al ${fin}${p.total_turnos ? ` · ${p.total_turnos} turno(s)` : ''}.`;
-  const cruces = (turnosMesCache.mes === mesValue ? turnosMesCache.turnos : []).filter(t => {
-    const mesApertura = String(t.fecha_apertura || '').slice(0, 7);
-    const mesCierre = String(t.fecha_cierre || localDateStr()).slice(0, 7);
-    return mesApertura !== mesCierre && (mesApertura === mesValue || mesCierre === mesValue);
-  });
-  html += cruces.map(t => `<div style="color:var(--warning); margin-top:4px;">⚠️ Cruce de mes: el ${quien(t)} abrió el ${ddmmaaaa(t.fecha_apertura)} ${escHtml(t.hora_apertura || '')} y ${t.abierta ? 'sigue abierto' : `cerró el ${ddmmaaaa(t.fecha_cierre)} ${escHtml(t.hora_cierre || '')}`}. Elige arriba en qué mes cuenta.</div>`).join('');
+
+  // Momentos como "AAAA-MM-DD HH:MM" para comparar
+  const momento = (f, h) => `${f} ${h || '00:00'}`;
+  const desde = p.inicio ? momento(p.inicio.fecha_apertura, p.inicio.hora_apertura) : `${p.desde} 00:00`;
+  const hasta = p.fin ? (p.fin.abierta ? '9999' : momento(p.fin.fecha_cierre, p.fin.hora_cierre)) : `${p.hasta} 23:59`;
+  html += (cruces || []).map(t => {
+    const a = momento(t.fecha_apertura, t.hora_apertura);
+    const c = t.abierta ? '9999' : momento(t.fecha_cierre, t.hora_cierre);
+    let estado;
+    if (a >= desde && c <= hasta) estado = 'cuenta completo en este cierre.';
+    else if (c < desde || a > hasta) estado = 'no entra en este cierre.';
+    else estado = `solo entra una parte. Para contarlo completo, ponlo como ${a < desde ? 'inicio' : 'fin'}: día ${ddmm(t.fecha_apertura)}, turno ${escHtml(t.turno)}.`;
+    const cerro = t.abierta ? 'sigue abierto' : `cerró el ${ddmmaaaa(t.fecha_cierre)} ${escHtml(t.hora_cierre || '')}`;
+    return `<div class="men-cruce">⚠️ Cruce: el ${quien(t)} abrió el ${ddmmaaaa(t.fecha_apertura)} ${escHtml(t.hora_apertura || '')} y ${cerro}. ${estado}</div>`;
+  }).join('');
   el.innerHTML = html;
+}
+
+// Pesos de los reportes con punto de miles, como en los tickets ($25.000)
+function pesosReporte(v) {
+  const n = Number(v) || 0;
+  return `${n < 0 ? '-' : ''}$${numTicket(Math.abs(n), 0)}`;
+}
+
+// Cuadre del reporte con la suma de lo que guardó cada ticket de turno del periodo
+// (ventas, crédito, costo y ganancia). Si no cuadra, dice por qué suele pasar.
+function pintarCuadreTurnos(elId, data, consejo = '') {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const c = data.cuadre_turnos, r = data.resumen;
+  if (!c) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const filas = [
+    ['Ventas facturadas (contado + crédito)', r.total_ventas_cop, c.ventas_cop],
+    ['Vendido a crédito', r.ventas_credito_cop, c.credito_cop],
+    ['Costo de producción', r.costo_produccion, c.costo_cop],
+    ['Ganancia de ventas (antes de mermas)', r.ganancia_ventas_cop ?? (r.total_ventas_cop - r.costo_produccion), c.ganancia_cop]
+  ];
+  const cuadra = filas.every(([, a, b]) => Math.abs((a || 0) - (b || 0)) < 1);
+  const filasHtml = filas.map(([nombre, a, b]) => {
+    const d = (a || 0) - (b || 0);
+    const ok = Math.abs(d) < 1;
+    return `<tr><td>${nombre}</td><td class="font-outfit">${pesosReporte(a)}</td><td class="font-outfit">${pesosReporte(b)}</td>
+      <td class="font-outfit" style="color:${ok ? 'var(--success)' : 'var(--danger)'}; font-weight:bold;">${ok ? '✓' : (d > 0 ? '+' : '') + pesosReporte(d)}</td></tr>`;
+  }).join('');
+  const avisos = [];
+  if (c.turnos_abiertos) avisos.push(`Hay ${c.turnos_abiertos} turno(s) abierto(s): sus ventas ya están en el reporte pero todavía no tienen ticket de cierre.`);
+  if (!cuadra && !c.turnos_abiertos) avisos.push(`La diferencia suele ser un turno que abrió un día y cerró otro, o una venta anulada después de cerrar el turno. ${consejo}`.trim());
+  if (r.mermas_descontadas) avisos.push(`La Ganancia Neta además resta ${pesosReporte(r.mermas_descontadas)} de mermas; los tickets de turno no las restan.`);
+  el.innerHTML = `
+    <h4><i data-lucide="scale"></i> Cuadre con los tickets de turno ${cuadra ? '<span style="color:var(--success);">✓ cuadra</span>' : '<span style="color:var(--danger);">⚠️ no cuadra</span>'}</h4>
+    <div class="data-table-wrapper"><table class="data-table">
+      <thead><tr><th></th><th>Este reporte</th><th>Suma de ${c.turnos_cerrados} ticket(s)</th><th>Diferencia</th></tr></thead>
+      <tbody>${filasHtml}</tbody></table></div>
+    ${avisos.map(a => `<div class="men-limite-info" style="margin-top:6px;">${escHtml(a)}</div>`).join('')}`;
+  el.style.display = '';
+  lucide.createIcons();
 }
 
 async function loadCierreMensual() {
@@ -3797,42 +3919,56 @@ async function loadCierreMensual() {
   try {
     const mesValue = document.getElementById('mensual-mes').value; // formato YYYY-MM
     if (!mesValue) return;
-    const { desde, hasta } = limitesMes(mesValue);
 
-    if (turnosMesCache.mes !== mesValue) await cargarTurnosMes(mesValue);
-    const sesionDesde = document.getElementById('men-turno-desde')?.value || '';
-    const sesionHasta = document.getElementById('men-turno-hasta')?.value || '';
+    // Releer los turnos de los días elegidos (manteniendo lo elegido) para que estén al día
+    if (!document.getElementById('men-ini-fecha').value) await prepararLimitesMes(mesValue);
+    else await Promise.all([cargarLimiteMes('ini', false), cargarLimiteMes('fin', false)]);
+    const desde = limitesMen.ini.fecha, hasta = limitesMen.fin.fecha;
+    if (!desde || !hasta) { showToast('Elige el día en que empieza y el día en que termina.', 'warning'); return; }
+    if (desde > hasta) { showToast('El día en que empieza es después del día en que termina.', 'warning'); return; }
+    const ini = turnoDelLimite('ini'), fin = turnoDelLimite('fin');
+    if (ini.error || fin.error) { showToast(ini.error || fin.error, 'warning'); return; }
+
     let url = `/api/reportes/cierre-rango?desde=${desde}&hasta=${hasta}`;
-    if (sesionDesde) url += `&sesion_desde=${encodeURIComponent(sesionDesde)}`;
-    if (sesionHasta) url += `&sesion_hasta=${encodeURIComponent(sesionHasta)}`;
+    if (ini.sesion) url += `&sesion_desde=${ini.sesion.id}`;
+    if (fin.sesion) url += `&sesion_hasta=${fin.sesion.id}`;
 
-    const resp = await fetch(url);
+    const [resp, cruces] = await Promise.all([fetch(url), crucesDelPeriodo(desde, hasta)]);
     const data = await resp.json();
     if (!resp.ok) {
       showToast(data.error || 'Error al cargar el cierre mensual', 'danger');
       return;
     }
-    pintarPeriodoMes(data.periodo, mesValue);
+    pintarPeriodoMes(data.periodo, cruces);
     pintarCreditosReporte('creditos-mensual', data.creditos, false);
 
-    const ingresos = data.resumen.ingresos_totales_cop || 0;
-    const costo = data.resumen.costo_produccion || 0;
-    const gastos = data.resumen.gastos_operacionales || 0;
-    const cortesias = data.resumen.costo_cortesias || 0;
-    const cobranza = data.resumen.cobranza_deudas_cop || 0;
-    const reposicion = data.resumen.reposicion_stock_cop || 0;
-    const utilidad = data.resumen.utilidad_neta || 0;
-    const margen = data.resumen.margen_utilidad_pct || 0;
+    // Ventas del mes = todo lo facturado (contado + crédito). El costo y la ganancia también
+    // cuentan lo vendido a crédito, así que todo sale del mismo total.
+    const r = data.resumen;
+    const setText = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+    const total = r.total_ventas_cop || 0;
+    const credito = r.ventas_credito_cop || 0;
+    const costo = r.costo_produccion || 0;
+    const reposicion = r.reposicion_stock_cop || 0;
+    const mermas = r.mermas_descontadas || 0;
+    const gananciaVentas = r.ganancia_ventas_cop ?? (total - costo);
+    const utilidad = r.utilidad_neta || 0;
+    const clientesCredito = (data.creditos?.por_cliente || []).length;
+    const difRepos = reposicion - costo;
 
-    document.getElementById('kpi-ventas-men').textContent = `$${ingresos.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-trans-men').textContent = `${data.resumen.total_transacciones} transacciones`;
-    document.getElementById('kpi-cobranza-men').textContent = `$${cobranza.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-reposicion-men').textContent = `Repos. Stock: $${reposicion.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-costo-men').textContent = `$${costo.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-gastos-men-sub').textContent = `Cortesías: $${cortesias.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })} | Mermas: -$${(data.resumen.mermas_descontadas || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-utilidad-men').textContent = `$${utilidad.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
-    document.getElementById('kpi-margen-men').textContent = `Margen: ${margen}%`;
+    setText('kpi-ventas-men', pesosReporte(total));
+    setText('kpi-trans-men', `Contado ${pesosReporte(r.ingresos_totales_cop)} · Crédito ${pesosReporte(credito)} · ${r.total_transacciones} ventas`);
+    setText('kpi-credito-men', pesosReporte(credito));
+    setText('kpi-credito-men-sub', clientesCredito ? `${clientesCredito} cliente(s) quedaron debiendo` : 'Sin ventas a crédito');
+    setText('kpi-cobranza-men', pesosReporte(r.cobranza_deudas_cop));
+    setText('kpi-costo-men', pesosReporte(costo));
+    setText('kpi-gastos-men-sub', `De todo lo vendido, incluye crédito${r.costo_cortesias ? ` · Cortesías aparte ${pesosReporte(r.costo_cortesias)}` : ''}`);
+    setText('kpi-reposicion-men', pesosReporte(reposicion));
+    setText('kpi-reposicion-men-sub', `Costo de lo vendido ${pesosReporte(costo)} · ${Math.abs(difRepos) < 1 ? 'compraste lo mismo' : difRepos > 0 ? `compraste ${pesosReporte(difRepos)} más` : `compraste ${pesosReporte(-difRepos)} menos`}`);
+    setText('kpi-utilidad-men', pesosReporte(utilidad));
+    setText('kpi-margen-men', `Ventas − costo ${pesosReporte(gananciaVentas)}${mermas ? ` · Mermas −${pesosReporte(mermas)}` : ''} · Margen ${r.margen_utilidad_pct || 0}%`);
     document.getElementById('kpi-utilidad-men').style.color = utilidad >= 0 ? 'var(--success)' : 'var(--danger)';
+    pintarCuadreTurnos('cuadre-mensual', data, 'Elige arriba el día y el turno en que empieza y termina para que entre completo.');
 
     // Chart de barras
     const chartContainer = document.getElementById('chart-ventas-mes');

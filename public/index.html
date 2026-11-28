@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=37">
+  <link rel="stylesheet" href="index.css?v=38">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#0b0f1a">
@@ -1332,6 +1332,9 @@
               </div>
             </div>
 
+            <!-- Cuadre con los tickets de cada turno (lo llena app3.js) -->
+            <div class="report-section" id="cuadre-semanal" style="display:none;"></div>
+
             <!-- Ventas por día -->
             <div class="report-section">
               <h4><i data-lucide="calendar-days"></i> Ventas por Día</h4>
@@ -1404,29 +1407,64 @@
               </div>
             </div>
 
-            <!-- Turno en que empieza y termina el mes (para los turnos que cruzan de un mes a otro; lo llena app3.js) -->
+            <!-- Dónde empieza y termina el cierre: día, turno y cajero por separado (para los turnos
+                 que cruzan de un día o mes a otro; lo llena app3.js) -->
             <div class="report-section" style="padding: 15px;">
-              <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
-                <div style="flex: 1; min-width: 220px;">
-                  <label class="input-label" for="men-turno-desde" style="display:block; margin-bottom:4px; font-size:0.85em; color:var(--color-muted);">El mes empieza en el turno</label>
-                  <select id="men-turno-desde" class="date-picker" style="width:100%; padding:8px 10px;"></select>
+              <div class="men-limite">
+                <div class="men-limite-titulo">Empieza</div>
+                <div class="men-limite-campos">
+                  <div class="men-campo men-campo-fecha">
+                    <label class="input-label" for="men-ini-fecha">Día</label>
+                    <input type="date" id="men-ini-fecha" class="date-picker">
+                  </div>
+                  <div class="men-campo">
+                    <label class="input-label" for="men-ini-turno">Turno</label>
+                    <select id="men-ini-turno" class="date-picker"></select>
+                  </div>
+                  <div class="men-campo">
+                    <label class="input-label" for="men-ini-cajero">Cajero</label>
+                    <select id="men-ini-cajero" class="date-picker"></select>
+                  </div>
                 </div>
-                <div style="flex: 1; min-width: 220px;">
-                  <label class="input-label" for="men-turno-hasta" style="display:block; margin-bottom:4px; font-size:0.85em; color:var(--color-muted);">El mes termina en el turno</label>
-                  <select id="men-turno-hasta" class="date-picker" style="width:100%; padding:8px 10px;"></select>
-                </div>
+                <div class="men-limite-info" id="men-ini-info"></div>
               </div>
-              <div id="men-periodo" style="margin-top:10px; font-size:0.9em; line-height:1.5;"></div>
+              <div class="men-limite">
+                <div class="men-limite-titulo">Termina</div>
+                <div class="men-limite-campos">
+                  <div class="men-campo men-campo-fecha">
+                    <label class="input-label" for="men-fin-fecha">Día</label>
+                    <input type="date" id="men-fin-fecha" class="date-picker">
+                  </div>
+                  <div class="men-campo">
+                    <label class="input-label" for="men-fin-turno">Turno</label>
+                    <select id="men-fin-turno" class="date-picker"></select>
+                  </div>
+                  <div class="men-campo">
+                    <label class="input-label" for="men-fin-cajero">Cajero</label>
+                    <select id="men-fin-cajero" class="date-picker"></select>
+                  </div>
+                </div>
+                <div class="men-limite-info" id="men-fin-info"></div>
+              </div>
+              <div id="men-periodo" class="men-periodo"></div>
             </div>
 
-            <!-- KPIs Mensual con métricas completas -->
+            <!-- KPIs Mensual: ventas = todo lo facturado (contado + crédito); lo llena app3.js -->
             <div class="kpi-grid" id="kpi-grid-mensual">
               <div class="kpi-card kpi-ventas">
                 <div class="kpi-icon"><i data-lucide="receipt"></i></div>
                 <div class="kpi-data">
                   <span class="kpi-label">Ventas del Mes</span>
                   <span class="kpi-value" id="kpi-ventas-men">$0</span>
-                  <span class="kpi-sub" id="kpi-trans-men">0 transacciones</span>
+                  <span class="kpi-sub" id="kpi-trans-men">Contado $0 · Crédito $0</span>
+                </div>
+              </div>
+              <div class="kpi-card kpi-ventas" style="border-left-color: var(--warning);">
+                <div class="kpi-icon"><i data-lucide="credit-card"></i></div>
+                <div class="kpi-data">
+                  <span class="kpi-label">Por Cobrar del Mes</span>
+                  <span class="kpi-value" id="kpi-credito-men">$0</span>
+                  <span class="kpi-sub" id="kpi-credito-men-sub">Vendido a crédito</span>
                 </div>
               </div>
               <div class="kpi-card kpi-ventas" style="border-left-color: #32c8ff;">
@@ -1434,7 +1472,7 @@
                 <div class="kpi-data">
                   <span class="kpi-label">Deudas Cobradas</span>
                   <span class="kpi-value" id="kpi-cobranza-men">$0</span>
-                  <span class="kpi-sub" id="kpi-reposicion-men">Repos. Stock: $0</span>
+                  <span class="kpi-sub">Abonos de clientes</span>
                 </div>
               </div>
               <div class="kpi-card kpi-costo">
@@ -1442,7 +1480,15 @@
                 <div class="kpi-data">
                   <span class="kpi-label">Costo de Producción</span>
                   <span class="kpi-value" id="kpi-costo-men">$0</span>
-                  <span class="kpi-sub" id="kpi-gastos-men-sub">Gastos Op.: $0 | Cortesías: $0</span>
+                  <span class="kpi-sub" id="kpi-gastos-men-sub">De todo lo vendido</span>
+                </div>
+              </div>
+              <div class="kpi-card kpi-costo" style="border-left-color: var(--warning);">
+                <div class="kpi-icon"><i data-lucide="package"></i></div>
+                <div class="kpi-data">
+                  <span class="kpi-label">Reposición de Stock</span>
+                  <span class="kpi-value" id="kpi-reposicion-men">$0</span>
+                  <span class="kpi-sub" id="kpi-reposicion-men-sub">Compras de inventario</span>
                 </div>
               </div>
               <div class="kpi-card kpi-utilidad">
@@ -1454,6 +1500,9 @@
                 </div>
               </div>
             </div>
+
+            <!-- Cuadre con los tickets de cada turno (lo llena app3.js) -->
+            <div class="report-section" id="cuadre-mensual" style="display:none;"></div>
 
             <!-- Ventas por día del mes -->
             <div class="report-section">
@@ -2587,7 +2636,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=78"></script>
+  <script src="app3.js?v=80"></script>
   <script src="whatsapp.js?v=7"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
   <script>
