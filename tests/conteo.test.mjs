@@ -62,6 +62,8 @@ const merma = (await api('GET', '/api/mermas', null, t)).data.find(m => /conteo 
 check('el faltante quedó como merma que resta de la ganancia', merma && near(merma.costo, 1000) && merma.descontar_ganancia === true, merma);
 r = await api('POST', `/api/admin/conteos-nevera/items/${item.id}`, { accion: 'ajustar' }, t);
 check('no se puede ajustar dos veces', r.status === 409, r);
+r = await api('POST', `/api/admin/conteos-nevera/items/${item.id}`, { accion: 'otra' }, t);
+check('acción desconocida -> 400', r.status === 400, r);
 
 // Cierre de inventario mensual (registro aparte)
 const mes = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Caracas' }).slice(0, 7);
@@ -151,6 +153,47 @@ const res2 = await fetch(BASE + '/api/inventario-mensual', { method: 'POST', hea
 check('se vuelve a contar y cerrar', res2.status === 200);
 r = await api('GET', `/api/admin/inventario-mensual?mes=${mesAnterior}`, null, t);
 check('el nuevo cierre corrige la diferencia y mantiene el historial', r.data.cierre.estado === 'cerrado' && r.data.items.find(i => i.insumo_id === vaso).diferencia === 0 && r.data.reaperturas.length === 1, r.data.cierre);
+
+// REAJUSTAR SIN DESCONTAR: el stock queda igual a lo contado, pero NO se crean mermas
+// ni se resta de la ganancia del mes (solo para corregir el inventario).
+const mesReajuste = am <= 2 ? `${ay - 1}-${String(am + 10).padStart(2, '0')}` : `${ay}-${String(am - 2).padStart(2, '0')}`;
+const stockDe = async (id) => parseFloat((await api('GET', '/api/insumos', null, t)).data.find(i => i.id === id).stock_actual);
+const vasoAntes = await stockDe(vaso), lataAntes = await stockDe(lata);
+const mermasAntes = (await api('GET', '/api/mermas', null, t)).data.length;
+r = await api('POST', '/api/admin/inventario-mensual', { mes: mesReajuste, conteos: [{ insumo_id: vaso, contado: vasoAntes - 3 }, { insumo_id: lata, contado: lataAntes + 2 }], cerrar: true }, t);
+check('cierre para reajustar (vaso -3, lata +2)', r.status === 200 && r.data.cerrado === true, r);
+r = await api('GET', `/api/admin/inventario-mensual?mes=${mesReajuste}`, null, t);
+const idReajuste = r.data.cierre.id;
+check('el cierre aún no está ajustado', r.data.cierre.ajustado === false && r.data.cierre.ajuste_sin_descontar === false, r.data.cierre);
+r = await api('POST', `/api/admin/inventario-mensual/${idReajuste}/ajustar`, { descontar: false }, t);
+check('reajustar sin descontar -> 200', r.status === 200 && r.data.descontado === false, r);
+check('reajuste: el stock queda igual a lo contado', near(await stockDe(vaso), vasoAntes - 3) && near(await stockDe(lata), lataAntes + 2));
+check('reajuste: NO se registró ninguna merma', (await api('GET', '/api/mermas', null, t)).data.length === mermasAntes);
+r = await api('GET', `/api/reportes/inventario-mes?mes=${mesReajuste}`, null, t);
+check('reajuste: el cierre queda marcado como "sin descontar"', r.data.inventario.ajustado === true && r.data.inventario.ajuste_sin_descontar === true, r.data.inventario);
+r = await api('POST', `/api/admin/inventario-mensual/${idReajuste}/ajustar`, { descontar: true }, t);
+check('reajustado: ya no se puede ajustar otra vez', r.status === 409, r);
+r = await api('POST', '/api/inventario-mensual/reabrir', { mes: mesReajuste, admin_password: 'AdminPrueba1' }, t);
+r = await api('GET', `/api/admin/inventario-mensual?mes=${mesReajuste}`, null, t);
+check('al reabrir se limpia la marca y el historial recuerda el reajuste', r.data.cierre.ajuste_sin_descontar === false && r.data.reaperturas[0].ajuste_sin_descontar === true, r.data);
+
+// NEVERA: "Reajustar sin descontar" corrige el stock del faltante sin crear merma
+r = await api('POST', '/api/caja/abrir', { fondo_inicial_cop: 0, turno: 'Mañana' }, t);
+check('turno para el reajuste de nevera', r.status === 200 || r.status === 201, r);
+const lataNev = await stockDe(lata);
+r = await api('POST', '/api/caja/conteo-nevera', { conteos: [{ insumo_id: lata, contado: lataNev - 2 }] }, t);
+check('conteo de nevera con faltante de 2', r.status === 201 && r.data.conteo.items[0].diferencia === -2, r);
+const itemReaj = r.data.conteo.items[0];
+const mermasNev = (await api('GET', '/api/mermas', null, t)).data.length;
+r = await api('POST', '/api/admin/conteos-nevera/items/' + (await api('GET', '/api/admin/conteos-nevera', null, t)).data
+  .flatMap(c => c.items).find(i => i.insumo_id === lata && !i.decision && i.diferencia === -2).id, { accion: 'reajustar' }, t);
+check('nevera: reajustar sin descontar -> 200', r.status === 200, r);
+check('nevera reajuste: stock bajó 2 (igual a lo contado)', near(await stockDe(lata), lataNev - 2));
+check('nevera reajuste: NO se registró merma', (await api('GET', '/api/mermas', null, t)).data.length === mermasNev);
+const revisado = (await api('GET', '/api/admin/conteos-nevera', null, t)).data.flatMap(c => c.items).find(i => i.insumo_id === lata && i.contado === itemReaj.contado && i.diferencia === -2);
+check('nevera reajuste: queda marcado como "reajustado"', revisado && revisado.decision === 'reajustado', revisado);
+r = await api('POST', '/api/caja/cerrar', { monto_declarado_cop: 0, tasas }, t);
+check('cerrar el turno del reajuste', r.status === 200, r);
 
 // Dejar una caja abierta para revisar la interfaz
 await api('POST', '/api/caja/abrir', { fondo_inicial_cop: 20000, turno: 'Tarde' }, t);

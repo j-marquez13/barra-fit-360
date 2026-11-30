@@ -1000,6 +1000,9 @@ async function crearTablasConteos() {
   // Veces que se reabrió para volver a contarlo (con la clave del admin) y copia de cada cierre anterior
   if (pg) await db.execute('ALTER TABLE cierres_inventario ADD COLUMN IF NOT EXISTS reaperturas INTEGER NOT NULL DEFAULT 0');
   else { try { await db.execute('ALTER TABLE cierres_inventario ADD COLUMN reaperturas INTEGER NOT NULL DEFAULT 0'); } catch (e) { /* ya existe */ } }
+  // 1 = el stock se reajustó al conteo SIN registrar mermas (no resta de la ganancia del mes)
+  if (pg) await db.execute('ALTER TABLE cierres_inventario ADD COLUMN IF NOT EXISTS ajuste_sin_descontar INTEGER NOT NULL DEFAULT 0');
+  else { try { await db.execute('ALTER TABLE cierres_inventario ADD COLUMN ajuste_sin_descontar INTEGER NOT NULL DEFAULT 0'); } catch (e) { /* ya existe */ } }
   await db.execute(`CREATE TABLE IF NOT EXISTS cierres_inventario_reaperturas (
     id ${id},
     cierre_id INTEGER NOT NULL,

@@ -221,11 +221,14 @@ export async function listarConteosNevera(req, res) {
 
 // Corrige el stock de un insumo por la diferencia de un conteo:
 // faltante -> se registra como merma (resta de la ganancia del mes); sobrante -> se suma al stock.
-async function aplicarDiferencia(tx, insumoId, diferencia, motivo) {
+// Con descontar = false solo se corrige el stock (reajuste): no se crea merma ni se toca la ganancia.
+async function aplicarDiferencia(tx, insumoId, diferencia, motivo, descontar = true) {
   const ins = await tx.query('SELECT id, stock_actual, costo_unitario FROM insumos WHERE id = $1', [insumoId]);
   if (!ins[0]) throw err(404, 'El insumo ya no existe; no se puede ajustar.');
   const stock = parseFloat(ins[0].stock_actual) || 0;
-  if (diferencia < 0) {
+  if (!descontar) {
+    await tx.execute('UPDATE insumos SET stock_actual = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [redondear(stock + diferencia), insumoId]);
+  } else if (diferencia < 0) {
     const cantidad = -diferencia;
     const costo = cantidad * (parseFloat(ins[0].costo_unitario) || 0);
     await tx.execute('INSERT INTO mermas (insumo_id, cantidad, motivo, costo, descontar_ganancia) VALUES ($1, $2, $3, $4, $5)',
@@ -236,10 +239,14 @@ async function aplicarDiferencia(tx, insumoId, diferencia, motivo) {
   }
 }
 
-// POST /api/admin/conteos-nevera/items/:id  { accion: 'ajustar' | 'ignorar' }
+// POST /api/admin/conteos-nevera/items/:id  { accion: 'ajustar' | 'reajustar' | 'ignorar' }
+//  - ajustar: corrige el stock; el faltante pasa a merma que resta de la ganancia.
+//  - reajustar: corrige el stock SIN descontar (no crea merma ni toca la ganancia).
+//  - ignorar: el stock queda como está.
+const DECISION_NEVERA = { ajustar: 'ajustado', reajustar: 'reajustado', ignorar: 'ignorado' };
 export async function decidirItemNevera(req, res) {
   const accion = req.body && req.body.accion;
-  if (accion !== 'ajustar' && accion !== 'ignorar') return res.status(400).json({ error: 'Acción inválida.' });
+  if (!DECISION_NEVERA[accion]) return res.status(400).json({ error: 'Acción inválida.' });
   try {
     await db.transaction(async (tx) => {
       const rows = await tx.query(`SELECT it.*, c.usuario_nombre, c.fecha, c.sesion_caja_id FROM conteos_nevera_items it
@@ -249,12 +256,12 @@ export async function decidirItemNevera(req, res) {
       if (it.decision) throw err(409, 'Esta diferencia ya fue revisada.');
       const dif = parseFloat(it.diferencia) || 0;
       if (Math.abs(dif) <= TOLERANCIA) throw err(400, 'Este producto cuadró: no hay nada que ajustar.');
-      if (accion === 'ajustar') {
+      if (accion !== 'ignorar') {
         await aplicarDiferencia(tx, it.insumo_id, dif,
-          `Faltante conteo de nevera (cierre #${it.sesion_caja_id}, ${it.usuario_nombre || 'cajero'})`);
+          `Faltante conteo de nevera (cierre #${it.sesion_caja_id}, ${it.usuario_nombre || 'cajero'})`, accion === 'ajustar');
       }
       await tx.execute('UPDATE conteos_nevera_items SET decision = $1, decidido_por = $2, decidido_en = $3 WHERE id = $4',
-        [accion === 'ajustar' ? 'ajustado' : 'ignorado', req.usuario?.nombre || null, localNow(), it.id]);
+        [DECISION_NEVERA[accion], req.usuario?.nombre || null, localNow(), it.id]);
     });
     return res.json({ ok: true });
   } catch (e) {
@@ -289,6 +296,7 @@ function filaCierreInventario(c) {
     items_contados: c.items_contados === null ? null : Number(c.items_contados),
     items_con_diferencia: c.items_con_diferencia === null ? null : Number(c.items_con_diferencia),
     ajustado: !!Number(c.ajustado), ajustado_por: c.ajustado_por || null,
+    ajuste_sin_descontar: !!Number(c.ajuste_sin_descontar),
     autorizado_por: c.autorizado_por || null,
     reaperturas: Number(c.reaperturas) || 0
   };
@@ -406,8 +414,13 @@ export async function guardarInventarioMensual(req, res) {
   }
 }
 
-// POST /api/admin/inventario-mensual/:id/ajustar — Corrige el stock con todas las diferencias del mes
+// POST /api/admin/inventario-mensual/:id/ajustar  { descontar?: boolean }
+// Corrige el stock con todas las diferencias del mes.
+//  - descontar = true (por defecto): los faltantes pasan a mermas y restan de la ganancia.
+//  - descontar = false: REAJUSTE, solo se deja el stock igual a lo contado; no crea mermas
+//    ni cambia la utilidad del mes.
 export async function ajustarInventarioMensual(req, res) {
+  const descontar = !(req.body && (req.body.descontar === false || req.body.descontar === 'false' || req.body.descontar === 0));
   try {
     await db.transaction(async (tx) => {
       const c = (await tx.query('SELECT * FROM cierres_inventario WHERE id = $1', [req.params.id]))[0];
@@ -417,12 +430,12 @@ export async function ajustarInventarioMensual(req, res) {
       const items = await tx.query('SELECT * FROM cierres_inventario_items WHERE cierre_id = $1', [c.id]);
       for (const it of items) {
         const dif = parseFloat(it.diferencia) || 0;
-        if (Math.abs(dif) > TOLERANCIA) await aplicarDiferencia(tx, it.insumo_id, dif, `Faltante cierre de inventario ${c.mes}`);
+        if (Math.abs(dif) > TOLERANCIA) await aplicarDiferencia(tx, it.insumo_id, dif, `Faltante cierre de inventario ${c.mes}`, descontar);
       }
-      await tx.execute('UPDATE cierres_inventario SET ajustado = 1, ajustado_por = $1, ajustado_en = $2 WHERE id = $3',
-        [req.usuario?.nombre || null, localNow(), c.id]);
+      await tx.execute('UPDATE cierres_inventario SET ajustado = 1, ajuste_sin_descontar = $1, ajustado_por = $2, ajustado_en = $3 WHERE id = $4',
+        [descontar ? 0 : 1, req.usuario?.nombre || null, localNow(), c.id]);
     });
-    return res.json({ ok: true });
+    return res.json({ ok: true, descontado: descontar });
   } catch (e) {
     return responderError(res, e, 'Error al ajustar el inventario mensual:');
   }
@@ -457,7 +470,8 @@ export async function reporteInventarioMes(req, res) {
       porCajero[k].sobrante_cop += num(c.sobrante_cop) || 0;
     }
     const lista = Object.values(porCajero).sort((x, y) => y.faltante_cop - x.faltante_cop);
-    // Faltantes de nevera que el admin todavía no revisó (los ajustados ya están en mermas)
+    // Faltantes de nevera que el admin todavía no revisó (los ajustados ya están en mermas;
+    // los reajustados e ignorados no restan de la ganancia)
     const pendiente = await db.query(
       `SELECT COALESCE(SUM(-it.diferencia * it.costo_unitario), 0) AS total FROM conteos_nevera_items it
        JOIN conteos_nevera c ON c.id = it.conteo_id
@@ -525,7 +539,8 @@ async function historialReaperturas(mes) {
       cerrado_en: d.cerrado_en || null, registrado_por: d.usuario_nombre || null,
       valor_sistema: num(d.valor_sistema), valor_contado: num(d.valor_contado),
       faltante_cop: num(d.faltante_cop), sobrante_cop: num(d.sobrante_cop),
-      items_con_diferencia: d.items_con_diferencia ?? null, ajustado: !!Number(d.ajustado)
+      items_con_diferencia: d.items_con_diferencia ?? null, ajustado: !!Number(d.ajustado),
+      ajuste_sin_descontar: !!Number(d.ajuste_sin_descontar)
     };
   });
 }
@@ -545,14 +560,15 @@ export async function reabrirInventarioMensual(req, res) {
       const copia = {
         cerrado_en: c.cerrado_en, usuario_nombre: c.usuario_nombre, autorizado_por: c.autorizado_por,
         valor_sistema: c.valor_sistema, valor_contado: c.valor_contado, faltante_cop: c.faltante_cop, sobrante_cop: c.sobrante_cop,
-        items_contados: c.items_contados, items_con_diferencia: c.items_con_diferencia, ajustado: c.ajustado, items
+        items_contados: c.items_contados, items_con_diferencia: c.items_con_diferencia, ajustado: c.ajustado,
+        ajuste_sin_descontar: c.ajuste_sin_descontar, items
       };
       await tx.execute('INSERT INTO cierres_inventario_reaperturas (cierre_id, mes, fecha, reabierto_por, autorizado_por, datos) VALUES ($1, $2, $3, $4, $5, $6)',
         [c.id, mes, localNow(), req.usuario?.nombre || null, r.admin.nombre, JSON.stringify(copia)]);
       await tx.execute('UPDATE cierres_inventario_items SET esperado = NULL, diferencia = NULL WHERE cierre_id = $1', [c.id]);
       await tx.execute(`UPDATE cierres_inventario SET estado = 'borrador', cerrado_en = NULL, valor_sistema = NULL, valor_contado = NULL,
           faltante_cop = NULL, sobrante_cop = NULL, items_contados = NULL, items_con_diferencia = NULL,
-          ajustado = 0, ajustado_por = NULL, ajustado_en = NULL, autorizado_por = NULL, reaperturas = COALESCE(reaperturas, 0) + 1
+          ajustado = 0, ajuste_sin_descontar = 0, ajustado_por = NULL, ajustado_en = NULL, autorizado_por = NULL, reaperturas = COALESCE(reaperturas, 0) + 1
         WHERE id = $1`, [c.id]);
       return copia;
     });

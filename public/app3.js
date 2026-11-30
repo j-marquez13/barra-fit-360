@@ -8099,10 +8099,15 @@ function pintarConteosNevera() {
       const cuadra = Math.abs(dif) <= 0.001;
       let accion = '<span style="color:var(--success);">✅ Cuadra</span>';
       if (!cuadra) {
+        const etiqueta = { ajustado: dif < 0 ? 'Ajustado (descontado)' : 'Ajustado', reajustado: 'Reajustado sin descontar', ignorado: 'Ignorado' }[i.decision] || i.decision;
         accion = i.decision
-          ? `<span class="ctd-badge ${i.decision === 'ajustado' ? 'ctd-badge-ok' : ''}">${i.decision === 'ajustado' ? 'Ajustado' : 'Ignorado'}${i.decidido_por ? ' · ' + escHtml(i.decidido_por) : ''}</span>`
-          : `<button class="action-btn btn-primary btn-mini" onclick="decidirNevera(${i.id}, 'ajustar')">Ajustar</button>
-             <button class="action-btn secondary btn-mini" onclick="decidirNevera(${i.id}, 'ignorar')">Ignorar</button>`;
+          ? `<span class="ctd-badge ${i.decision !== 'ignorado' ? 'ctd-badge-ok' : ''}">${escHtml(etiqueta)}${i.decidido_por ? ' · ' + escHtml(i.decidido_por) : ''}</span>`
+          : dif < 0
+            ? `<button class="action-btn btn-primary btn-mini" onclick="decidirNevera(${i.id}, 'ajustar')" title="El faltante pasa a merma y resta de la ganancia">Ajustar y descontar</button>
+               <button class="action-btn btn-mini" onclick="decidirNevera(${i.id}, 'reajustar')" title="Solo corrige el stock: no crea merma ni resta de la ganancia">Reajustar sin descontar</button>
+               <button class="action-btn secondary btn-mini" onclick="decidirNevera(${i.id}, 'ignorar')">Ignorar</button>`
+            : `<button class="action-btn btn-primary btn-mini" onclick="decidirNevera(${i.id}, 'ajustar')">Ajustar</button>
+               <button class="action-btn secondary btn-mini" onclick="decidirNevera(${i.id}, 'ignorar')">Ignorar</button>`;
       }
       const recontado = i.primer_conteo !== null && Math.abs(i.primer_conteo - i.contado) > 0.001
         ? ` <span class="text-muted" style="font-size:11px;" title="Primer conteo">(1.º: ${cantInv(i.primer_conteo)})</span>` : '';
@@ -8147,9 +8152,11 @@ window.decidirNevera = async function (itemId, accion) {
   const n = cantInv(Math.abs(item.diferencia));
   const msg = accion === 'ajustar'
     ? (item.diferencia < 0
-      ? `¿Ajustar "${item.nombre}"?\n\nSe registrará una merma de ${n} (-$${numTicket(Math.abs(item.valor_diferencia))}) que resta de la ganancia, y el stock bajará ${n}.`
+      ? `¿Ajustar y DESCONTAR "${item.nombre}"?\n\nSe registrará una merma de ${n} (-$${numTicket(Math.abs(item.valor_diferencia))}) que resta de la ganancia, y el stock bajará ${n}.`
       : `¿Ajustar "${item.nombre}"?\n\nSe sumarán ${n} al stock del sistema.`)
-    : `¿Ignorar la diferencia de "${item.nombre}"?\n\nEl stock queda como está (úsalo si fue un error al contar).`;
+    : accion === 'reajustar'
+      ? `¿Reajustar "${item.nombre}" SIN DESCONTAR?\n\nEl stock ${item.diferencia < 0 ? 'bajará' : 'subirá'} ${n} para quedar igual a lo contado.\nNO se registra merma y NO cambia la ganancia.`
+      : `¿Ignorar la diferencia de "${item.nombre}"?\n\nEl stock queda como está (úsalo si fue un error al contar).`;
   if (!confirm(msg)) return;
   try {
     const res = await fetch(`/api/admin/conteos-nevera/items/${itemId}`, {
@@ -8159,7 +8166,7 @@ window.decidirNevera = async function (itemId, accion) {
     });
     const d = await res.json();
     if (!res.ok) throw new Error(d.error || 'No se pudo guardar.');
-    showToast(accion === 'ajustar' ? 'Stock ajustado.' : 'Diferencia ignorada.', 'success');
+    showToast(accion === 'ajustar' ? 'Stock ajustado.' : accion === 'reajustar' ? 'Stock reajustado (sin descontar).' : 'Diferencia ignorada.', 'success');
     loadConteosNevera();
   } catch (e) {
     showToast(e.message, 'danger');
@@ -8284,7 +8291,7 @@ function pintarInventarioCerrado(d, cont) {
     <div class="inv-aviso">
       Inventario de <strong>${escHtml(nombreMes(d.mes))}</strong> registrado por ${escHtml(c.usuario_nombre || '—')}${c.autorizado_por && c.autorizado_por !== c.usuario_nombre ? ` (autorizó ${escHtml(c.autorizado_por)})` : ''} el ${fechaCorta(c.cerrado_en)} ·
       ${c.items_contados} producto(s) contados, <strong>${c.items_con_diferencia}</strong> con diferencia.
-      ${c.ajustado ? `<span class="ctd-badge ctd-badge-ok" style="margin-left:6px;">Stock ajustado${c.ajustado_por ? ' · ' + escHtml(c.ajustado_por) : ''}</span>` : ''}
+      ${c.ajustado ? `<span class="ctd-badge ctd-badge-ok" style="margin-left:6px;">${c.ajuste_sin_descontar ? 'Stock reajustado sin descontar' : 'Stock ajustado (descontado de la ganancia)'}${c.ajustado_por ? ' · ' + escHtml(c.ajustado_por) : ''}</span>` : ''}
     </div>
     <div class="inv-kpis">
       <div class="inv-kpi"><span>Según el sistema</span><strong>$${numTicket(c.valor_sistema)}</strong></div>
@@ -8299,7 +8306,9 @@ function pintarInventarioCerrado(d, cont) {
       <input type="search" class="date-picker" id="inv-buscar-cerrado" placeholder="🔍 Buscar producto…" style="flex:1; min-width:180px;">
       <label style="display:flex; align-items:center; gap:6px; font-size:0.85rem; color:var(--color-muted);"><input type="checkbox" id="inv-solo-dif"> Solo con diferencia</label>
       <button class="action-btn" id="btn-inv-reabrir"><i data-lucide="rotate-ccw"></i> Volver a hacer</button>
-      ${!c.ajustado && conDif.length ? '<button class="action-btn btn-primary" id="btn-inv-ajustar"><i data-lucide="wrench"></i> Ajustar stock al conteo</button>' : ''}
+      ${!c.ajustado && conDif.length ? `
+        <button class="action-btn" id="btn-inv-reajustar" title="Deja el stock igual a lo contado. No crea mermas ni resta de la ganancia del mes."><i data-lucide="refresh-cw"></i> Reajustar sin descontar</button>
+        <button class="action-btn btn-primary" id="btn-inv-ajustar" title="Deja el stock igual a lo contado y los faltantes pasan a mermas que restan de la ganancia."><i data-lucide="wrench"></i> Ajustar y descontar</button>` : ''}
     </div>
     <div class="data-table-container">
       <table class="data-table">
@@ -8328,21 +8337,33 @@ function pintarInventarioCerrado(d, cont) {
   document.getElementById('inv-buscar-cerrado').addEventListener('input', pintarFilas);
   pintarFilas();
   document.getElementById('btn-inv-reabrir').onclick = () => reabrirInventario(d.mes, !!c.ajustado, () => loadInventarioMensual());
-  const btnAjustar = document.getElementById('btn-inv-ajustar');
-  if (btnAjustar) btnAjustar.onclick = async () => {
-    if (!confirm(`¿Ajustar el stock del sistema a lo contado en ${nombreMes(d.mes)}?\n\n` +
-      `• Los faltantes (-$${numTicket(c.faltante_cop)}) se registran como mermas y restan de la ganancia.\n` +
-      `• Los sobrantes (+$${numTicket(c.sobrante_cop)}) se suman al stock.\n\nSolo se puede hacer una vez.`)) return;
+  const ajustarStock = async (descontar) => {
+    const aviso = descontar
+      ? `¿Ajustar el stock del sistema a lo contado en ${nombreMes(d.mes)} Y DESCONTAR?\n\n` +
+        `• Los faltantes (-$${numTicket(c.faltante_cop)}) se registran como mermas y restan de la ganancia.\n` +
+        `• Los sobrantes (+$${numTicket(c.sobrante_cop)}) se suman al stock.\n\nSolo se puede hacer una vez.`
+      : `¿Reajustar el stock del sistema a lo contado en ${nombreMes(d.mes)} SIN DESCONTAR?\n\n` +
+        `• El stock de cada producto queda igual a lo contado (faltantes se restan, sobrantes se suman).\n` +
+        `• NO se registran mermas y NO cambia la ganancia del mes.\n\nSolo se puede hacer una vez.`;
+    if (!confirm(aviso)) return;
     try {
-      const res = await fetch(`/api/admin/inventario-mensual/${c.id}/ajustar`, { method: 'POST' });
+      const res = await fetch(`/api/admin/inventario-mensual/${c.id}/ajustar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descontar })
+      });
       const r = await res.json();
       if (!res.ok) throw new Error(r.error || 'No se pudo ajustar.');
-      showToast('Stock ajustado al conteo del mes.', 'success');
+      showToast(descontar ? 'Stock ajustado y faltantes descontados de la ganancia.' : 'Stock reajustado al conteo (sin descontar).', 'success');
       loadInventarioMensual();
     } catch (e) {
       showToast(e.message, 'danger');
     }
   };
+  const btnAjustar = document.getElementById('btn-inv-ajustar');
+  if (btnAjustar) btnAjustar.onclick = () => ajustarStock(true);
+  const btnReajustar = document.getElementById('btn-inv-reajustar');
+  if (btnReajustar) btnReajustar.onclick = () => ajustarStock(false);
   lucide.createIcons();
 }
 
@@ -8367,7 +8388,7 @@ async function pintarInventarioEnCierreMensual(mes, utilidadMes) {
       <div class="ctd-row"><span>Faltantes</span><strong class="ctd-mono" style="color:var(--danger);">-$${numTicket(inv.faltante_cop)}</strong></div>
       <div class="ctd-row"><span>Sobrantes</span><strong class="ctd-mono" style="color:var(--warning);">+$${numTicket(inv.sobrante_cop)}</strong></div>
       <div class="ctd-foot-row ${neta < 0 ? 'ctd-foot-danger' : 'ctd-foot-total'}"><span>Diferencia neta</span><strong class="ctd-mono">${neta < 0 ? '-' : '+'}$${numTicket(Math.abs(neta))} (${pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })}%)</strong></div>
-      <div class="ctd-row" style="font-size:12px;"><span class="text-muted">${inv.items_contados} contados · ${inv.items_con_diferencia} con diferencia · ${inv.ajustado ? 'stock ya ajustado' : 'stock sin ajustar'}</span></div>
+      <div class="ctd-row" style="font-size:12px;"><span class="text-muted">${inv.items_contados} contados · ${inv.items_con_diferencia} con diferencia · ${!inv.ajustado ? 'stock sin ajustar' : inv.ajuste_sin_descontar ? 'stock reajustado sin descontar (no cambia la utilidad)' : 'stock ajustado y descontado de la utilidad'}</span></div>
       <div class="ctd-row"><button class="action-btn btn-mini" onclick="verInventarioProductoPorProducto('${escHtml(mes)}')"><i data-lucide="list"></i> Ver sistema vs físico de cada producto</button></div>
       ${d.top_faltantes.length ? `<div class="ctd-row" style="font-size:12px; display:block;"><span class="text-muted">Mayores faltantes:</span> ${d.top_faltantes.map(f => `${escHtml(f.nombre)} (${cantInv(f.diferencia)})`).join(', ')}</div>` : ''}`
       : `<div class="ctd-row"><span class="text-muted">Todavía no se ha cerrado el inventario de este mes. Hazlo en <strong>Cierres → Inventario Mensual</strong>.</span></div>`;
@@ -8383,7 +8404,7 @@ async function pintarInventarioEnCierreMensual(mes, utilidadMes) {
 
     const utilAjustada = inv && !inv.ajustado && Math.abs(neta) > 0.01
       ? `<div class="ctd-foot-row ctd-foot-total" style="margin-top:10px;"><span><i data-lucide="calculator"></i> Utilidad del mes si se ajusta el inventario</span><strong class="ctd-mono">$${numTicket(utilidadMes + neta)}</strong></div>
-         <div class="ctd-row" style="font-size:12px;"><span class="text-muted">Utilidad del mes $${numTicket(utilidadMes)} ${neta < 0 ? '−' : '+'} diferencia del inventario $${numTicket(Math.abs(neta))}. Al ajustar el stock en Cierres → Inventario Mensual, los faltantes pasan a mermas y ya quedan descontados.</span></div>`
+         <div class="ctd-row" style="font-size:12px;"><span class="text-muted">Utilidad del mes $${numTicket(utilidadMes)} ${neta < 0 ? '−' : '+'} diferencia del inventario $${numTicket(Math.abs(neta))}. En Cierres → Inventario Mensual: <strong>Ajustar y descontar</strong> pasa los faltantes a mermas (restan de la utilidad); <strong>Reajustar sin descontar</strong> solo corrige el stock y la utilidad queda igual.</span></div>`
       : '';
 
     el.innerHTML = `
@@ -8556,7 +8577,7 @@ function htmlReaperturas(lista) {
       <ul style="margin:6px 0 0 18px; font-size:0.85rem; line-height:1.6;">${lista.map(r => `
         <li>${fechaCorta(r.fecha)} · reabierto por ${escHtml(r.reabierto_por || '—')}, autorizó ${escHtml(r.autorizado_por || '—')}.
           Cierre anterior (${escHtml(r.registrado_por || '—')}): sistema $${numTicket(r.valor_sistema)} · físico $${numTicket(r.valor_contado)} ·
-          <span style="color:var(--danger);">faltante -$${numTicket(r.faltante_cop)}</span>${r.ajustado ? ' · ya se había ajustado el stock' : ''}</li>`).join('')}
+          <span style="color:var(--danger);">faltante -$${numTicket(r.faltante_cop)}</span>${r.ajustado ? (r.ajuste_sin_descontar ? ' · ya se había reajustado el stock (sin descontar)' : ' · ya se había ajustado el stock') : ''}</li>`).join('')}
       </ul>
     </div>`;
 }
