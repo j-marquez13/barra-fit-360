@@ -17,6 +17,7 @@ import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './c
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
 import { listarProveedores, crearProveedor, actualizarProveedor, borrarProveedor } from './controllers/proveedoresController.js';
 import { listarCategorias, crearCategoria, actualizarCategoria, borrarCategoria, ordenarCategorias, sembrarCategorias } from './controllers/categoriasController.js';
+import { getOpcionesLeche, guardarOpcionesLeche } from './controllers/lechesController.js';
 import { initializeDatabase } from './initDb.js';
 import * as db from './db.js';
 import { signToken, verifyToken, requireAuth, requireAdmin, requirePermiso, revokeToken, getTokenFromRequest, esAdmin, validarPasswordAdmin, usuarioActivo, parsePermisos } from './auth.js';
@@ -155,6 +156,8 @@ app.delete('/api/recetas-base/:id', inventario, deleteRecetaBase);
 app.post('/api/recetas-base/:id/incluir-batido', inventario, toggleRecetaBaseBatido);
 app.get('/api/insumos', getInsumos);
 app.post('/api/insumos', inventario, createInsumo);
+app.get('/api/opciones-leche', requireAuth, getOpcionesLeche);
+app.put('/api/opciones-leche', inventario, guardarOpcionesLeche);
 app.put('/api/insumos/:id', inventario, updateInsumo);
 
 app.delete('/api/insumos/:id', inventario, deleteInsumo);

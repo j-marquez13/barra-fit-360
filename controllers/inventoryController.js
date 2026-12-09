@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import { obtenerOpcionesLeche } from './lechesController.js';
 import { asegurarCategoria, listarCategoriasConConteo } from './categoriasController.js';
 
 /**
@@ -733,6 +734,15 @@ export async function getProductos(req, res) {
     // Categorías editables con su ícono y orden (también las que aún no tienen productos)
     let categorias_info = [];
     try { categorias_info = (await listarCategoriasConConteo()).map(({ id, nombre, icono, orden }) => ({ id, nombre, icono, orden })); } catch (e) { /* tabla aún no creada */ }
+
+    // Productos que dejan escoger leche al venderlos (su receta lleva la leche base)
+    try {
+      const leches = await obtenerOpcionesLeche();
+      if (leches.length > 1) {
+        const conLeche = new Set((await db.query('SELECT DISTINCT producto_id FROM recetas WHERE insumo_id = $1', [leches[0].insumo_id])).map(r => Number(r.producto_id)));
+        for (const p of productos) if (conLeche.has(Number(p.id)) && !p.es_batido) p.usa_leche = true;
+      }
+    } catch (e) { /* sin leches configuradas */ }
 
     return res.json({ productos, categorias, categorias_info });
   } catch (error) {

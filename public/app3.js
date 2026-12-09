@@ -776,10 +776,12 @@ async function loadInitialData() {
       stock_disponible: p.stock_disponible || 0,
       es_batido: p.es_batido ? 1 : 0,
       es_combinado: p.es_combinado ? true : false,
+      usa_leche: !!p.usa_leche,
       receta_base_id: p.receta_base_id || null
     }));
     STATE.recetasBase = rbRes;
     STATE.insumos = insRes;
+    cargarLeches();
     STATE.clientes = cliRes || [];
     STATE._productsLoaded = true;
     aplicarCategorias(prodRes);
@@ -915,7 +917,7 @@ function renderCart() {
       });
     }
 
-    const subtotal = (Number(prod.precio_venta) * item.cantidad) + extrasSubtotal;
+    const subtotal = (precioLinea(item, prod) * item.cantidad) + extrasSubtotal;
     totalCop += subtotal;
 
     const div = document.createElement('div');
@@ -926,7 +928,7 @@ function renderCart() {
       <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
         <div class="item-details">
           <h4>${prod.nombre}${item.opciones_txt ? `<br><small class="cart-opciones">${escHtml(item.opciones_txt)}</small>` : ''}${item.notas ? `<br><small style="color:var(--color-muted);font-weight:normal;font-size:0.85rem;">${item.notas}</small>` : ''}</h4>
-          <span class="price">$${Number(prod.precio_venta).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })} x ${item.cantidad}</span>
+          <span class="price">$${precioLinea(item, prod).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })} x ${item.cantidad}</span>
         </div>
         <div class="quantity-controls">
           <button class="qty-btn" onclick="event.stopPropagation(); changeQty(${index}, -1)"><i data-lucide="minus"></i></button>
@@ -1054,8 +1056,8 @@ async function quickPay(method, currency) {
       const p = STATE.products.find(x => x.id === item.producto_id);
       if (p) {
         itemsHtml += `<div class="ticket-row text-sm">
-          <span>${item.cantidad}x ${p.nombre}</span>
-          <span>$${(p.precio_venta * item.cantidad).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
+          <span>${item.cantidad}x ${p.nombre}${item.leche_nombre ? ' (' + escHtml(item.leche_nombre) + ')' : ''}</span>
+          <span>$${(precioLinea(item, p) * item.cantidad).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
         </div>`;
       }
     });
@@ -1366,7 +1368,13 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
     }
   }
 
-  const existing = STATE.cart.find(item => item.producto_id === productId && (!item.extras || item.extras.length === 0));
+  // Bebidas con leche (matcha, lattes…): escoger la leche antes de agregarla
+  if (prod.usa_leche && (STATE.leches || []).length > 1) {
+    escogerLeche(prod, stock);
+    return;
+  }
+
+  const existing = STATE.cart.find(item => item.producto_id === productId && !item.leche_insumo_id && (!item.extras || item.extras.length === 0));
   if (existing) {
     if (existing.cantidad < stock) {
       existing.cantidad++;
@@ -1444,10 +1452,15 @@ function closePaymentModal() {
   DOM.paymentModal.classList.remove('open');
 }
 
+// Precio de 1 unidad de una línea del carrito: el del producto + el adicional de la leche escogida
+function precioLinea(item, prod) {
+  return (prod ? Number(prod.precio_venta) : 0) + (Number(item && item.leche_recargo) || 0);
+}
+
 function calculateCartTotal() {
   return STATE.cart.reduce((sum, item) => {
     const prod = STATE.products.find(p => p.id === item.producto_id);
-    return sum + (prod ? Number(prod.precio_venta) * item.cantidad : 0);
+    return sum + (prod ? precioLinea(item, prod) * item.cantidad : 0);
   }, 0);
 }
 
@@ -1783,7 +1796,7 @@ function mostrarReciboPendiente(payload, uid) {
     },
     detalles: STATE.cart.map(item => {
       const prod = STATE.products.find(p => p.id === item.producto_id);
-      return { producto_id: item.producto_id, nombre: prod ? prod.nombre : 'Producto', cantidad: item.cantidad, subtotal: (prod ? Number(prod.precio_venta) : 0) * item.cantidad };
+      return { producto_id: item.producto_id, nombre: (prod ? prod.nombre : 'Producto') + (item.leche_nombre ? ' (' + item.leche_nombre + ')' : ''), cantidad: item.cantidad, subtotal: precioLinea(item, prod) * item.cantidad };
     }),
     pagos: pagosProcesados,
     advertencias: ['⏳ SIN CONEXIÓN: venta guardada en esta tablet. Se subirá sola cuando vuelva el internet. No borres los datos del navegador.']
@@ -2111,6 +2124,7 @@ async function loadInventarioData() {
         stock_disponible: p.stock_disponible || 0,
         es_batido: p.es_batido ? 1 : 0,
         es_combinado: p.es_combinado ? true : false,
+        usa_leche: !!p.usa_leche,
         receta_base_id: p.receta_base_id || null
     }));
     
@@ -6025,11 +6039,13 @@ async function loadProductsFromAPI() {
         stock_disponible: p.stock_disponible || 0,
         es_batido: p.es_batido ? 1 : 0,
         es_combinado: p.es_combinado ? true : false,
+        usa_leche: !!p.usa_leche,
         receta_base_id: p.receta_base_id || null
       }));
 
       // Categorías editables (nombre, ícono y orden vienen de la base)
       aplicarCategorias(data);
+      cargarLeches();
 
       renderCategories();
       renderProducts();
@@ -10056,3 +10072,106 @@ async function loadSabores() {
   }
 }
 document.getElementById('btn-sabores-cargar')?.addEventListener('click', loadSabores);
+
+
+// ============================================
+// LECHE A ESCOGER (matcha, lattes, frappés…)
+// La primera leche es la de la receta; las otras pueden cobrar un adicional.
+// ============================================
+async function cargarLeches() {
+  try {
+    const r = await fetch('/api/opciones-leche');
+    if (r.ok) STATE.leches = await r.json();
+  } catch (e) { /* sin conexión: se queda la lista anterior */ }
+}
+
+const textoRecargo = (n) => Number(n) > 0 ? `+$${Number(n).toLocaleString('es-CO')}` : 'sin costo';
+
+function escogerLeche(prod, stock) {
+  const leches = STATE.leches || [];
+  window._lecheSel = leches[0].insumo_id;
+  const botones = leches.map((l, i) => `
+    <button type="button" class="leche-op${i === 0 ? ' sel' : ''}" data-id="${l.insumo_id}" onclick="marcarLeche(${l.insumo_id})">
+      <i data-lucide="milk"></i>
+      <span class="leche-nom">${escHtml(l.nombre)}</span>
+      <span class="leche-rec">${textoRecargo(l.recargo)}</span>
+    </button>`).join('');
+  openGenericModal(`🥛 ${prod.nombre}`, `
+    <p style="margin:0 0 10px;color:var(--color-muted)">¿Con qué leche?</p>
+    <div class="leche-grid">${botones}</div>
+    <div id="leche-total" class="leche-total"></div>`, () => {
+      const l = leches.find(x => x.insumo_id === window._lecheSel) || leches[0];
+      const esBase = l.insumo_id === leches[0].insumo_id;
+      const id = esBase ? null : l.insumo_id;
+      const existing = STATE.cart.find(item => item.producto_id === prod.id && (item.leche_insumo_id || null) === id && (!item.extras || item.extras.length === 0));
+      if (existing) {
+        if (existing.cantidad < stock) existing.cantidad++;
+        else showToast(`Stock máximo: ${stock} unidades`, 'warning');
+      } else {
+        const linea = { producto_id: prod.id, cantidad: 1 };
+        if (!esBase) {
+          linea.leche_insumo_id = l.insumo_id;
+          linea.leche_nombre = l.nombre;
+          linea.leche_recargo = Number(l.recargo) || 0;
+          linea.opciones_txt = `Leche ${l.nombre}${l.recargo > 0 ? ' (' + textoRecargo(l.recargo) + ')' : ''}`;
+        }
+        STATE.cart.push(linea);
+      }
+      renderCart();
+      closeGenericModal();
+    });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="plus"></i> Agregar al pedido';
+  window._lecheProd = prod;
+  marcarLeche(leches[0].insumo_id);
+  lucide.createIcons();
+}
+
+window.marcarLeche = function (id) {
+  window._lecheSel = id;
+  document.querySelectorAll('.leche-op').forEach(b => b.classList.toggle('sel', Number(b.dataset.id) === id));
+  const l = (STATE.leches || []).find(x => x.insumo_id === id);
+  const t = document.getElementById('leche-total');
+  if (t && l && window._lecheProd) t.innerHTML = `Total: <strong>$${(Number(window._lecheProd.precio_venta) + (Number(l.recargo) || 0)).toLocaleString('es-CO')}</strong>`;
+};
+
+// Inventario → Leches: cuáles leches se ofrecen y cuánto cobran de más
+window.gestionarLeches = async function () {
+  await cargarLeches();
+  const insumos = (STATE.insumos || []).slice().sort((a, b) => String(a.nombre).trim().localeCompare(String(b.nombre).trim()));
+  const leches = (STATE.leches || []).slice();
+  const opcionesIns = (sel) => insumos.map(i => `<option value="${i.id}"${Number(i.id) === Number(sel) ? ' selected' : ''}>${escHtml(String(i.nombre).trim())} (${escHtml(i.unidad_medida)})</option>`).join('');
+  const fila = (l, i) => `
+    <div class="leche-fila" data-i="${i}">
+      <label class="leche-base" title="La leche que trae la receta"><input type="radio" name="leche-base" ${l.base ? 'checked' : ''}> Receta</label>
+      <input class="lf-nombre" type="text" maxlength="40" value="${escHtml(l.nombre || '')}" placeholder="Nombre (ej. Almendra)">
+      <select class="lf-insumo">${opcionesIns(l.insumo_id)}</select>
+      <input class="lf-recargo" type="number" min="0" step="500" value="${Number(l.recargo) || 0}" title="Adicional a cobrar (COP)">
+      <input class="lf-equiv" type="number" min="0.01" step="any" value="${Number(l.equivalencia) || 1}" title="Unidades de esta leche por 1 de la leche de la receta">
+      <button type="button" class="action-btn danger" onclick="this.closest('.leche-fila').remove()" title="Quitar">✕</button>
+    </div>`;
+  window._lecheFila = fila;
+  openGenericModal('🥛 Leches para escoger al vender', `
+    <p style="margin:0 0 8px;color:var(--color-muted);font-size:0.88rem">Las bebidas cuya receta lleva la leche marcada como <strong>Receta</strong> dejan escoger otra leche al venderlas. Se descuenta la leche escogida y se cobra su adicional.</p>
+    <div class="leche-cab"><span>Receta</span><span>Nombre</span><span>Insumo del inventario</span><span>Adicional $</span><span>Equivale</span><span></span></div>
+    <div id="leche-filas">${leches.map(fila).join('')}</div>
+    <button type="button" class="action-btn secondary" style="margin-top:8px" onclick="document.getElementById('leche-filas').insertAdjacentHTML('beforeend', window._lecheFila({nombre:'',recargo:0,equivalencia:1}, Date.now()))">+ Agregar leche</button>
+    <p style="margin:10px 0 0;color:var(--color-muted);font-size:0.8rem">"Equivale": cuántas unidades de esa leche reemplazan 1 unidad de la leche de la receta (normalmente 1).</p>`,
+    async () => {
+      const opciones = [...document.querySelectorAll('#leche-filas .leche-fila')].map(f => ({
+        base: f.querySelector('input[type=radio]').checked,
+        nombre: f.querySelector('.lf-nombre').value.trim(),
+        insumo_id: Number(f.querySelector('.lf-insumo').value),
+        recargo: parseFloat(f.querySelector('.lf-recargo').value) || 0,
+        equivalencia: parseFloat(f.querySelector('.lf-equiv').value) || 1
+      }));
+      const r = await fetch('/api/opciones-leche', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ opciones }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { showToast(d.error || 'No se pudo guardar.', 'error'); return; }
+      STATE.leches = d.opciones || [];
+      showToast('Leches guardadas.', 'success');
+      closeGenericModal();
+      loadProductsFromAPI();
+    });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="save"></i> Guardar';
+  lucide.createIcons();
+};

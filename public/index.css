@@ -4581,3 +4581,23 @@ img.brand-logo { display: block; }
 .cat-iconos button i { width: 18px; height: 18px; }
 .cat-iconos button.sel { border-color: var(--primary); background: rgba(100, 180, 196, 0.18); color: var(--primary); box-shadow: 0 0 0 2px rgba(100, 180, 196, 0.3); }
 .cat-lista { flex-shrink: 0; min-height: 0; max-height: 38vh; }
+
+/* Leche a escoger al vender */
+.leche-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.leche-op { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border-radius: 12px;
+  border: 2px solid var(--border-glass); background: var(--bg-sunken); color: var(--text-color); cursor: pointer; font: inherit; }
+.leche-op i { width: 26px; height: 26px; color: var(--primary); }
+.leche-op .leche-nom { font-weight: 700; }
+.leche-op .leche-rec { font-size: 0.82rem; color: var(--color-muted); }
+.leche-op.sel { border-color: var(--primary); background: rgba(29,130,153,0.10); }
+.leche-op.sel .leche-rec { color: var(--primary); font-weight: 700; }
+.leche-total { margin-top: 12px; text-align: right; font-size: 1.05rem; }
+.leche-cab, .leche-fila { display: grid; grid-template-columns: 70px 1.1fr 1.6fr 95px 75px 40px; gap: 6px; align-items: center; }
+.leche-cab { font-size: 0.75rem; color: var(--color-muted); font-weight: 600; margin-bottom: 4px; }
+.leche-fila { margin-bottom: 6px; }
+.leche-fila input, .leche-fila select { width: 100%; min-width: 0; }
+.leche-base { font-size: 0.8rem; display: flex; gap: 4px; align-items: center; }
+@media (max-width: 640px) {
+  .leche-cab { display: none; }
+  .leche-fila { grid-template-columns: 1fr 1fr; padding: 8px; border: 1px solid var(--border-glass); border-radius: 10px; }
+}

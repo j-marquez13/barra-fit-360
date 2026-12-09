@@ -120,6 +120,7 @@ export async function initializeDatabase() {
 
       // Consumo real de insumos por línea de venta (para anular exactamente lo descontado)
       await db.execute('ALTER TABLE detalle_ventas ADD COLUMN IF NOT EXISTS consumo_insumos TEXT;');
+      await db.execute('ALTER TABLE detalle_ventas ADD COLUMN IF NOT EXISTS opcion_leche VARCHAR(40);');
       // Costo unitario que en verdad se pagó al recibir una orden de compra
       await db.execute('ALTER TABLE ordenes_compra_items ADD COLUMN IF NOT EXISTS costo_real DOUBLE PRECISION;');
       // Compra por paquete: cuántas unidades trae el paquete (0 = se compra por unidad) y cómo se llama
@@ -761,6 +762,7 @@ async function runMigrations() {
   try { await db.execute("ALTER TABLE usuarios ADD COLUMN bloqueado_hasta BIGINT"); } catch(e) {}
   // Consumo real de insumos por línea de venta (para anular exactamente lo descontado)
   try { await db.execute("ALTER TABLE detalle_ventas ADD COLUMN consumo_insumos TEXT"); } catch(e) {}
+  try { await db.execute("ALTER TABLE detalle_ventas ADD COLUMN opcion_leche TEXT"); } catch(e) {}
   // Código único de cada venta (lo genera la tablet): evita registrar dos veces una venta
   // hecha sin internet que se reintenta al volver la conexión
   try { await db.execute("ALTER TABLE ventas ADD COLUMN uid TEXT"); } catch(e) {}

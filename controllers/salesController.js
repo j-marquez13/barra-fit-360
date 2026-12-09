@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import { obtenerOpcionesLeche, ajusteLeche } from './lechesController.js';
 import { validarPasswordAdmin } from '../auth.js';
 import { resolverTasas } from '../tasas.js';
 
@@ -174,15 +175,25 @@ export async function processSale(req, res) {
       }
     }
 
+    // Leche escogida (matcha, lattes...): cuanto de la leche base lleva cada producto
+    const lechesOps = items.some(it => Number(it.leche_insumo_id) > 0) ? await obtenerOpcionesLeche() : [];
+    const lecheBasePorProducto = {};
+    if (lechesOps.length > 1) {
+      const ph = productoIds.map((_, i) => `$${i + 2}`).join(', ');
+      const filas = await db.query(`SELECT producto_id, cantidad FROM recetas WHERE insumo_id = $1 AND producto_id IN (${ph})`, [lechesOps[0].insumo_id, ...productoIds]);
+      for (const f of filas) lecheBasePorProducto[Number(f.producto_id)] = (lecheBasePorProducto[Number(f.producto_id)] || 0) + (parseFloat(f.cantidad) || 0);
+    }
+
     // 3. Calcular el total de la venta (Moneda Base: COP)
     let totalVentaCop = 0;
     const detallesVenta = items.map(item => {
       const prod = productosMap.get(Number(item.producto_id));
       const costoCalc = numeroValido(item.costo_produccion_calculado);
-      const costoUnitario = (item.costo_produccion_calculado !== undefined && costoCalc >= 0)
+      const leche = ajusteLeche(lechesOps, item.leche_insumo_id, lecheBasePorProducto[Number(item.producto_id)]);
+      const costoUnitario = ((item.costo_produccion_calculado !== undefined && costoCalc >= 0)
         ? costoCalc
-        : (parseFloat(prod.costo_produccion) || 0);
-      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta));
+        : (parseFloat(prod.costo_produccion) || 0)) + (leche ? leche.costo_extra : 0);
+      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta) + (leche ? leche.recargo : 0));
       const cantidad = parseFloat(item.cantidad);
       const subtotal = precioUnitario * cantidad;
       totalVentaCop += subtotal;
@@ -196,7 +207,8 @@ export async function processSale(req, res) {
         costo_unitario: costoUnitario,
         receta_base_ids: (Array.isArray(item.receta_base_ids) && item.receta_base_ids.length > 0) ? JSON.stringify(item.receta_base_ids) : null,
         insumos_manuales: (Array.isArray(item.insumos_manuales) && item.insumos_manuales.length > 0) ? item.insumos_manuales : null,
-        extras: Array.isArray(item.extras) ? item.extras : []
+        extras: Array.isArray(item.extras) ? item.extras : [],
+        leche
       };
     });
 
@@ -493,7 +505,13 @@ export async function processSale(req, res) {
           ]);
         }
 
-        await tx.execute('UPDATE detalle_ventas SET consumo_insumos = $1 WHERE id = $2', [JSON.stringify(consumo), detalleId]);
+        // Leche escogida: se devuelve la leche base de la receta y se descuenta la escogida
+        if (det.leche) {
+          await descontar(det.leche.base_id, -det.leche.cantidad_base * det.cantidad);
+          await descontar(det.leche.insumo_id, det.leche.cantidad * det.cantidad);
+        }
+
+        await tx.execute('UPDATE detalle_ventas SET consumo_insumos = $1, opcion_leche = $2 WHERE id = $3', [JSON.stringify(consumo), det.leche ? det.leche.nombre : null, detalleId]);
       }
 
       // C. Insertar los pagos asociados
