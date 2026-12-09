@@ -135,3 +135,32 @@ export function ajusteLeche(opciones, lecheInsumoId, cantidadBase) {
     costo_extra: cantidad * op.costo_unitario - cantidadBase * base.costo_unitario
   };
 }
+
+
+// ---------- Batido de 2 frutas distintas ("combinado") ----------
+// El Batido normal (combinado, sin receta base) cuesta más si las 2 porciones son de frutas distintas.
+const CLAVE_COMBINADO = 'recargo_batido_combinado';
+export const RECARGO_COMBINADO_DEFECTO = 4000;
+export async function obtenerRecargoCombinado(q = db) {
+  try {
+    const r = (await q.query('SELECT valor FROM configuracion WHERE clave = $1', [CLAVE_COMBINADO]))[0];
+    const v = r ? parseFloat(r.valor) : NaN;
+    return Number.isFinite(v) && v >= 0 ? v : RECARGO_COMBINADO_DEFECTO;
+  } catch (e) { return RECARGO_COMBINADO_DEFECTO; }
+}
+const verdad = (v) => v === true || v === 1 || v === '1' || v === 't' || v === 'true' || v === 'TRUE';
+// ¿Este producto cobra el recargo cuando lleva 2 frutas distintas?
+export function cobraRecargoCombinado(prod) {
+  return !!prod && verdad(prod.es_batido) && verdad(prod.es_combinado) && !prod.receta_base_id;
+}
+// Cuántas frutas distintas (insumos es_sabor_batido con porciones) lleva la línea
+export function frutasDistintas(insumosManuales, idsFruta) {
+  if (!Array.isArray(insumosManuales)) return 0;
+  const set = new Set();
+  for (const m of insumosManuales) {
+    const id = Number(m && m.insumo_id);
+    if (id && idsFruta.has(id) && parseFloat(m.porciones) > 0) set.add(id);
+  }
+  return set.size;
+}
+export const esFrutaBatido = verdad;

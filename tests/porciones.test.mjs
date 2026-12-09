@@ -28,8 +28,8 @@ const bat = (await api('GET', '/api/productos', null, t)).data.productos.find(p 
 const est = (await api('GET', '/api/caja/estado', null, t)).data;
 if (!est.abierta) await api('POST', '/api/caja/abrir', { fondo_inicial_cop: 0, turno: 'Tarde' }, t);
 
-const vender = (manuales, cantidad = 1) => api('POST', '/api/ventas', { items: [{ producto_id: bat.id, cantidad, insumos_manuales: manuales }],
-  pagos: [{ metodo_pago: 'Efectivo COP', moneda: 'COP', monto_original: 16000 * cantidad }], tasas, tipo_transaccion: 'Venta' }, t);
+const vender = (manuales, cantidad = 1, precio = 16000) => api('POST', '/api/ventas', { items: [{ producto_id: bat.id, cantidad, insumos_manuales: manuales }],
+  pagos: [{ metodo_pago: 'Efectivo COP', moneda: 'COP', monto_original: precio * cantidad }], tasas, tipo_transaccion: 'Venta' }, t);
 
 let f0 = await stock(fresa), m0 = await stock(mango);
 let r = await vender([{ insumo_id: fresa.id, cantidad: 2, porciones: 2 }]);
@@ -38,9 +38,16 @@ check('descontó 2 de fresa', near(await stock(fresa), f0 - 2), await stock(fres
 const ventaFresa = r.data.venta_id;
 
 f0 = await stock(fresa);
-r = await vender([{ insumo_id: fresa.id, cantidad: 1, porciones: 1 }, { insumo_id: mango.id, cantidad: 1, porciones: 1 }], 2);
-check('2 batidos fresa + mango (1 y 1)', r.status === 201, r);
+check('el catálogo avisa el recargo del combinado ($4.000)', bat.recargo_combinado === 4000, bat.recargo_combinado);
+const mitad = [{ insumo_id: fresa.id, cantidad: 1, porciones: 1 }, { insumo_id: mango.id, cantidad: 1, porciones: 1 }];
+r = await vender(mitad, 1, 16000);
+check('fresa + mango pagando $16.000 → no alcanza', r.status === 400, r);
+r = await vender(mitad, 2, 20000);
+check('2 batidos fresa + mango (1 y 1) a $20.000', r.status === 201, r);
+check('total cobrado: 2 × $20.000', r.data && Math.abs(r.data.resumen.total_venta_cop - 40000) < 0.01, r.data && r.data.resumen);
 check('descontó 2 de fresa y 2 de mango (1 por batido)', near(await stock(fresa), f0 - 2) && near(await stock(mango), m0 - 2), { f: await stock(fresa), m: await stock(mango) });
+r = await vender([{ insumo_id: mango.id, cantidad: 2, porciones: 2 }], 1, 16000);
+check('2 porciones de la misma fruta sigue en $16.000', r.status === 201 && Math.abs(r.data.resumen.total_venta_cop - 16000) < 0.01, r.data);
 
 // Sin porciones (pantalla vieja / tablet sin actualizar): como antes, la cantidad configurada
 f0 = await stock(fresa);

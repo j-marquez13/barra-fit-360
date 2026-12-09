@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { obtenerOpcionesLeche, ajusteLeche } from './lechesController.js';
+import { obtenerOpcionesLeche, ajusteLeche, obtenerRecargoCombinado, cobraRecargoCombinado, frutasDistintas, esFrutaBatido } from './lechesController.js';
 import { validarPasswordAdmin } from '../auth.js';
 import { resolverTasas } from '../tasas.js';
 
@@ -150,7 +150,7 @@ export async function processSale(req, res) {
     // 2. Consultar catálogo de productos involucrados para evitar alteración de precios
     const productoIds = [...new Set(items.map(item => Number(item.producto_id)))];
     const placeholders = productoIds.map((_, i) => `$${i + 1}`).join(', ');
-    const productosQuery = `SELECT id, nombre, costo_produccion, precio_venta FROM productos WHERE id IN (${placeholders})`;
+    const productosQuery = `SELECT id, nombre, costo_produccion, precio_venta, es_batido, es_combinado, receta_base_id FROM productos WHERE id IN (${placeholders})`;
     const productosDB = await db.query(productosQuery, productoIds);
 
     const productosMap = new Map(productosDB.map(p => [Number(p.id), p]));
@@ -184,6 +184,18 @@ export async function processSale(req, res) {
       for (const f of filas) lecheBasePorProducto[Number(f.producto_id)] = (lecheBasePorProducto[Number(f.producto_id)] || 0) + (parseFloat(f.cantidad) || 0);
     }
 
+    // Batido de 2 frutas distintas: recargo (ej. $16.000 → $20.000)
+    let recargoCombinado = 0;
+    let idsFruta = new Set();
+    if (items.some(it => cobraRecargoCombinado(productosMap.get(Number(it.producto_id))) && Array.isArray(it.insumos_manuales) && it.insumos_manuales.length > 1)) {
+      recargoCombinado = await obtenerRecargoCombinado();
+      const ids = [...new Set(items.flatMap(it => (it.insumos_manuales || []).map(m => Number(m && m.insumo_id)).filter(Boolean)))];
+      if (ids.length) {
+        const fr = await db.query(`SELECT id, es_sabor_batido FROM insumos WHERE id IN (${ids.map((_, i) => '$' + (i + 1)).join(', ')})`, ids);
+        idsFruta = new Set(fr.filter(f => esFrutaBatido(f.es_sabor_batido)).map(f => Number(f.id)));
+      }
+    }
+
     // 3. Calcular el total de la venta (Moneda Base: COP)
     let totalVentaCop = 0;
     const detallesVenta = items.map(item => {
@@ -193,7 +205,8 @@ export async function processSale(req, res) {
       const costoUnitario = ((item.costo_produccion_calculado !== undefined && costoCalc >= 0)
         ? costoCalc
         : (parseFloat(prod.costo_produccion) || 0)) + (leche ? leche.costo_extra : 0);
-      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta) + (leche ? leche.recargo : 0));
+      const extraCombinado = recargoCombinado > 0 && cobraRecargoCombinado(prod) && frutasDistintas(item.insumos_manuales, idsFruta) >= 2 ? recargoCombinado : 0;
+      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta) + (leche ? leche.recargo : 0) + extraCombinado);
       const cantidad = parseFloat(item.cantidad);
       const subtotal = precioUnitario * cantidad;
       totalVentaCop += subtotal;

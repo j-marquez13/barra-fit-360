@@ -1,6 +1,6 @@
 import * as db from '../db.js';
 import { obtenerTasas } from '../tasas.js';
-import { obtenerOpcionesLeche } from './lechesController.js';
+import { obtenerOpcionesLeche, obtenerRecargoCombinado, cobraRecargoCombinado } from './lechesController.js';
 import { asegurarCategoria, listarCategoriasConConteo } from './categoriasController.js';
 
 /**
@@ -833,6 +833,12 @@ export async function getProductos(req, res) {
         for (const p of productos) if (conLeche.has(Number(p.id)) && !p.es_batido) p.usa_leche = true;
       }
     } catch (e) { /* sin leches configuradas */ }
+
+    // Batido normal: cuánto sube si lleva 2 frutas distintas
+    if (productos.some(cobraRecargoCombinado)) {
+      const recargo = await obtenerRecargoCombinado();
+      for (const p of productos) if (cobraRecargoCombinado(p)) p.recargo_combinado = recargo;
+    }
 
     return res.json({ productos, categorias, categorias_info });
   } catch (error) {

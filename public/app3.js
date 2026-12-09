@@ -777,6 +777,7 @@ async function loadInitialData() {
       es_batido: p.es_batido ? 1 : 0,
       es_combinado: p.es_combinado ? true : false,
       usa_leche: !!p.usa_leche,
+        recargo_combinado: Number(p.recargo_combinado) || 0,
       receta_base_id: p.receta_base_id || null
     }));
     STATE.recetasBase = rbRes;
@@ -1443,7 +1444,11 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
               if (ins) textos.push(nombreCortoFruta(ins.nombre));
             });
             const costoCalc = costoBatidoCombinado(costoRecetaFija);
-            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoCalc > 0 ? costoCalc : costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined });
+            // 2 frutas distintas: el batido sube (ej. $16.000 → $20.000); el servidor cobra lo mismo
+            const frutasDif = Object.values(porc).filter(n => n > 0).length;
+            const recargoComb = frutasDif >= 2 ? (Number(prod.recargo_combinado) || 0) : 0;
+            if (recargoComb > 0) textos.push(`combinado +$${recargoComb.toLocaleString('es-CO')}`);
+            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoCalc > 0 ? costoCalc : costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined, ...(recargoComb > 0 ? { combinado_recargo: recargoComb } : {}) });
           } else if (!prod.receta_base_id && tieneRecetasBase) {
             // Batido normal con recetas base: Costo dinámico basado en las recetas
             if (document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:not(:disabled)') && !document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:checked')) {
@@ -1556,7 +1561,7 @@ function closePaymentModal() {
 
 // Precio de 1 unidad de una línea del carrito: el del producto + el adicional de la leche escogida
 function precioLinea(item, prod) {
-  return (prod ? Number(prod.precio_venta) : 0) + (Number(item && item.leche_recargo) || 0);
+  return (prod ? Number(prod.precio_venta) : 0) + (Number(item && item.leche_recargo) || 0) + (Number(item && item.combinado_recargo) || 0);
 }
 
 function calculateCartTotal() {
@@ -2227,6 +2232,7 @@ async function loadInventarioData() {
         es_batido: p.es_batido ? 1 : 0,
         es_combinado: p.es_combinado ? true : false,
         usa_leche: !!p.usa_leche,
+        recargo_combinado: Number(p.recargo_combinado) || 0,
         receta_base_id: p.receta_base_id || null
     }));
     
@@ -6321,6 +6327,7 @@ async function loadProductsFromAPI() {
         es_batido: p.es_batido ? 1 : 0,
         es_combinado: p.es_combinado ? true : false,
         usa_leche: !!p.usa_leche,
+        recargo_combinado: Number(p.recargo_combinado) || 0,
         receta_base_id: p.receta_base_id || null
       }));
 
