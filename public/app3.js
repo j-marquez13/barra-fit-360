@@ -1176,6 +1176,21 @@ function cardFruta(ins) {
     </div>`;
 }
 
+// Costo del batido según lo escogido: receta fija + porciones de fruta + leche/proteína/extras marcados.
+// Cada insumo marcado cuenta igual que lo descuenta el servidor (combinada, si no sola, si no 1).
+function costoBatidoCombinado(costoFijo) {
+  const porId = new Map((STATE.insumos || []).map(i => [Number(i.id), i]));
+  const costo = (id) => parseFloat((porId.get(Number(id)) || {}).costo_unitario) || 0;
+  let total = Number(costoFijo) || 0;
+  for (const [id, n] of Object.entries(window._porcionesFruta || {})) total += (n || 0) * costo(id);
+  document.querySelectorAll('.ins-manual-cb:checked').forEach(cb => {
+    const ins = porId.get(Number(cb.dataset.id)) || {};
+    const comb = parseFloat(ins.cantidad_combinada) || 0, sola = parseFloat(ins.cantidad_sola) || 0;
+    total += (comb > 0 ? comb : (sola > 0 ? sola : 1)) * costo(cb.dataset.id);
+  });
+  return Math.round(total * 100) / 100;
+}
+
 window.sumarPorcion = function (id, delta) {
   const porc = window._porcionesFruta || (window._porcionesFruta = {});
   const max = window._maxPorcionesFruta || PORCIONES_FRUTA_BATIDO;
@@ -1203,6 +1218,7 @@ window.sumarPorcion = function (id, delta) {
     if (el) el.textContent = n;
     c.classList.toggle('porc-sel', n > 0);
   });
+  if (typeof window.updateBatidoCost === 'function') window.updateBatidoCost();
   const cuenta = document.getElementById('porc-cuenta');
   if (cuenta) {
     cuenta.textContent = `${nuevo} / ${max} porciones`;
@@ -1223,6 +1239,7 @@ async function addToCart(productId) {
       let ingredientes = [];
       let baseItems = [];
       let costoReceta = parseFloat(prod.costo_produccion) || 0;
+      let costoRecetaFija = 0; // lo que lleva siempre (receta del producto), a costo de hoy
       let baseSel = null;
       try {
         const recetaRes = await fetch(`/api/productos/${productId}/receta`);
@@ -1232,6 +1249,7 @@ async function addToCart(productId) {
             const ins = STATE.insumos.find(i => i.id === r.insumo_id);
             const nombre = (ins && ins.nombre) || r.nombre || 'Ingrediente';
             const cantidad = parseFloat(r.cantidad) || 0;
+            costoRecetaFija += cantidad * (parseFloat(r.costo_unitario) || parseFloat(ins && ins.costo_unitario) || 0);
             const item = { nombre, unidad: ins ? ins.unidad_medida : '', cantidad };
             if (parseInt(r.is_base) === 1) baseItems.push(item);
             else ingredientes.push(item);
@@ -1288,7 +1306,7 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         const badgeText = agotado ? 'Agotado' : ('Stock ' + stock.toLocaleString(undefined, { maximumFractionDigits: 2 }));
         return `
           <label class="batido-option ${agotado ? 'batido-option-disabled' : ''}">
-            <input type="checkbox" class="ins-manual-cb" data-id="${ins.id}" ${agotado ? 'disabled' : ''}>
+            <input type="checkbox" class="ins-manual-cb" data-id="${ins.id}" ${agotado ? 'disabled' : ''} onchange="updateBatidoCost()">
             <span class="batido-check"><i data-lucide="check"></i></span>
             <span class="batido-option-body">
               <span class="batido-option-name">${emojiBatido(ins.nombre)} ${ins.nombre}</span>
@@ -1351,7 +1369,8 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
 
       window.updateBatidoCost = () => {
         let newCost = 0;
-        document.querySelectorAll('.rb-opcion-cb:checked').forEach(cb => {
+        if (esCombinado) newCost = costoBatidoCombinado(costoRecetaFija);
+        else document.querySelectorAll('.rb-opcion-cb:checked').forEach(cb => {
           newCost += parseFloat(cb.dataset.costo) || 0;
         });
         const el = document.getElementById('bati-costo-el');
@@ -1382,6 +1401,8 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
       let initialCost = costoReceta;
       if (esNormalConRecetas) {
         initialCost = 0;
+      } else if (esCombinado) {
+        initialCost = costoRecetaFija; // sube al escoger fruta, leche, proteína…
       }
 
       openGenericModal(`${emojiBatido(prod.nombre)} ${prod.nombre}`, `
@@ -1389,12 +1410,12 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         ${propiosHtml}
         ${searchHtml}
         ${opcionesHtml}
-        ${esAdminTes() || !esNormalConRecetas ? `<div style="margin-top:12px; padding:12px 15px; background:linear-gradient(135deg, rgba(34,197,94,0.08), rgba(34,197,94,0.04)); border:1px solid rgba(34,197,94,0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
-          <span style="font-weight:600; font-size:0.9rem; color:var(--color-muted);">💰 ${esNormalConRecetas ? 'Costo calculado (Recetas Base):' : 'Costo fijo del producto:'}</span>
+        ${esAdminTes() || !esNormalConRecetas ? `<div class="bati-costo-box" style="margin-top:12px; padding:12px 15px; background:linear-gradient(135deg, rgba(34,197,94,0.08), rgba(34,197,94,0.04)); border:1px solid rgba(34,197,94,0.25); border-radius:8px; display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-weight:600; font-size:0.9rem; color:var(--color-muted);">💰 ${esNormalConRecetas ? 'Costo calculado (Recetas Base):' : (esCombinado ? 'Costo de lo que lleva:' : 'Costo fijo del producto:')}</span>
           <span id="bati-costo-el" style="font-weight:700; font-size:1.1rem; color:var(--success);">$${initialCost.toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2})}</span>
         </div>
         <p style="font-size:0.75rem; color:var(--color-muted); margin-top:6px; text-align:center;">
-          ${esNormalConRecetas ? 'El costo de producción se calcula sumando las recetas base seleccionadas.' : 'Las selecciones solo descuentan stock — no modifican el costo.'}
+          ${esNormalConRecetas ? 'El costo de producción se calcula sumando las recetas base seleccionadas.' : (esCombinado ? 'Se calcula con lo que escojas, al costo de hoy de cada ingrediente.' : 'Las selecciones solo descuentan stock — no modifican el costo.')}
         </p>` : ''}`,
         () => {
           let costoFinal = parseFloat(prod.costo_produccion) || 0;
@@ -1421,7 +1442,8 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
               const ins = (STATE.insumos || []).find(i => i.id === parseInt(cb.dataset.id));
               if (ins) textos.push(nombreCortoFruta(ins.nombre));
             });
-            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined });
+            const costoCalc = costoBatidoCombinado(costoRecetaFija);
+            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoCalc > 0 ? costoCalc : costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined });
           } else if (!prod.receta_base_id && tieneRecetasBase) {
             // Batido normal con recetas base: Costo dinámico basado en las recetas
             if (document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:not(:disabled)') && !document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:checked')) {
