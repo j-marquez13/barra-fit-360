@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=52">
+  <link rel="stylesheet" href="index.css?v=54">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json?v=2">
   <meta name="theme-color" content="#0b0d0e">
@@ -584,6 +584,9 @@
               <h3>Catálogo de Productos</h3>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <input type="text" id="search-productos-input" placeholder="🔍 Buscar producto..." oninput="filtrarTabla('search-productos-input','tbody-productos')" style="background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:8px; padding:8px 12px; color:var(--color-text); font-size:0.85rem; min-width:160px; outline:none;">
+                <button class="action-btn secondary" onclick="gestionarCategorias()">
+                  <i data-lucide="tags"></i> Categorías
+                </button>
                 <button class="action-btn" id="btn-add-producto">
                   <i data-lucide="plus"></i> Nuevo Producto
                 </button>
@@ -2712,7 +2715,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=95"></script>
+  <script src="app3.js?v=96"></script>
   <script src="whatsapp.js?v=7"></script>
   <script src="excel.js?v=1"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->

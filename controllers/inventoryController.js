@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import { asegurarCategoria, listarCategoriasConConteo } from './categoriasController.js';
 
 /**
  * Controlador de Inventario — Gestión de Insumos, Productos y Mermas
@@ -729,8 +730,11 @@ export async function getProductos(req, res) {
 
     // Obtener categorías únicas
     const categorias = [...new Set(productos.map(p => p.categoria))];
+    // Categorías editables con su ícono y orden (también las que aún no tienen productos)
+    let categorias_info = [];
+    try { categorias_info = (await listarCategoriasConConteo()).map(({ id, nombre, icono, orden }) => ({ id, nombre, icono, orden })); } catch (e) { /* tabla aún no creada */ }
 
-    return res.json({ productos, categorias });
+    return res.json({ productos, categorias, categorias_info });
   } catch (error) {
     console.error('Error al listar productos:', error);
     return res.status(500).json({ error: 'Error al consultar catálogo.' });
@@ -747,6 +751,7 @@ export async function createProducto(req, res) {
 
   try {
     const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
+    const categoriaFinal = await asegurarCategoria(categoria || 'General');
 
     const result = await db.transaction(async (tx) => {
       const insertSql = isPg
@@ -755,7 +760,7 @@ export async function createProducto(req, res) {
 
       const res = await tx.execute(insertSql, [
         nombre,
-        categoria || 'General',
+        categoriaFinal,
         parseFloat(costo_produccion) || 0,
         parseFloat(precio_venta),
         !!es_batido,
@@ -808,6 +813,7 @@ export async function updateProducto(req, res) {
       return res.status(404).json({ error: 'Producto no encontrado.' });
     }
 
+    const categoriaFinal = await asegurarCategoria(categoria || 'General');
     await db.transaction(async (tx) => {
       const activoVal = activo !== undefined ? !!activo : true;
       const esBatidoVal = !!es_batido;
@@ -817,7 +823,7 @@ export async function updateProducto(req, res) {
         WHERE id = $9
       `, [
         nombre,
-        categoria || 'General',
+        categoriaFinal,
         parseFloat(costo_produccion) || 0,
         parseFloat(precio_venta) || 0,
         activoVal,

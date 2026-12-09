@@ -16,6 +16,7 @@ import { getBolsillos, getConfigBolsillos, guardarConfigBolsillosHttp, moverEntr
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
 import { listarProveedores, crearProveedor, actualizarProveedor, borrarProveedor } from './controllers/proveedoresController.js';
+import { listarCategorias, crearCategoria, actualizarCategoria, borrarCategoria, ordenarCategorias, sembrarCategorias } from './controllers/categoriasController.js';
 import { initializeDatabase } from './initDb.js';
 import * as db from './db.js';
 import { signToken, verifyToken, requireAuth, requireAdmin, requirePermiso, revokeToken, getTokenFromRequest, esAdmin, validarPasswordAdmin, usuarioActivo, parsePermisos } from './auth.js';
@@ -170,6 +171,11 @@ app.get('/api/inventario/ordenes-compra', inventario, listarOrdenesCompra);
 app.get('/api/inventario/ordenes-compra/:id', inventario, getOrdenCompraDetalle);
 app.post('/api/inventario/ordenes-compra/:id/recibir', inventario, recibirOrdenCompra);
 app.delete('/api/inventario/ordenes-compra/:id', inventario, borrarOrdenCompra);
+app.get('/api/categorias-productos', inventario, listarCategorias);
+app.post('/api/categorias-productos', inventario, crearCategoria);
+app.put('/api/categorias-productos-orden', inventario, ordenarCategorias);
+app.put('/api/categorias-productos/:id', inventario, actualizarCategoria);
+app.delete('/api/categorias-productos/:id', inventario, borrarCategoria);
 app.get('/api/inventario/proveedores', inventario, listarProveedores);
 app.post('/api/inventario/proveedores', inventario, crearProveedor);
 app.put('/api/inventario/proveedores/:id', inventario, actualizarProveedor);
@@ -666,6 +672,7 @@ app.post('/api/reset-sistema', requireAdmin, async (req, res) => {
 async function startServer() {
   try {
     await initializeDatabase();
+    try { await sembrarCategorias(); } catch (e) { console.error('No se pudieron preparar las categorías:', e.message); }
     whatsapp.initWhatsApp();
     iniciarMantenerDespierto(); // Render: despierto solo en horario laboral
     app.listen(PORT, '0.0.0.0', () => {

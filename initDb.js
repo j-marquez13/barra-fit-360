@@ -141,6 +141,13 @@ export async function initializeDatabase() {
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_id INT REFERENCES proveedores(id) ON DELETE SET NULL;');
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_nombre TEXT;');
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS notas TEXT;');
+      // Categorías de productos editables (nombre, ícono y orden en el POS)
+      await db.execute(`CREATE TABLE IF NOT EXISTS categorias_productos (
+        id SERIAL PRIMARY KEY,
+        nombre VARCHAR(40) NOT NULL UNIQUE,
+        icono VARCHAR(40) DEFAULT 'tag',
+        orden INT DEFAULT 0
+      )`);
       // Código único de cada venta (lo genera la tablet): evita duplicar ventas hechas sin internet
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS uid TEXT;');
       await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS ventas_uid_unico ON ventas(uid) WHERE uid IS NOT NULL;');
@@ -833,6 +840,13 @@ async function runMigrations() {
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL"); } catch(e) {}
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_nombre TEXT"); } catch(e) {}
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN notas TEXT"); } catch(e) {}
+  // Categorías de productos editables (nombre, ícono y orden en el POS)
+  await db.execute(`CREATE TABLE IF NOT EXISTS categorias_productos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL UNIQUE,
+    icono TEXT DEFAULT 'tag',
+    orden INTEGER DEFAULT 0
+  )`);
   // Mermas: costo de la pérdida + flag para decidir si se descuenta de la ganancia
   try { await db.execute("ALTER TABLE mermas ADD COLUMN costo REAL NOT NULL DEFAULT 0.0"); console.log('   🔄 Migración: columna costo agregada a mermas.'); } catch(e) {}
   try { await db.execute("ALTER TABLE mermas ADD COLUMN descontar_ganancia INTEGER DEFAULT 0"); console.log('   🔄 Migración: columna descontar_ganancia agregada a mermas.'); } catch(e) {}

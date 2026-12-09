@@ -782,6 +782,8 @@ async function loadInitialData() {
     STATE.insumos = insRes;
     STATE.clientes = cliRes || [];
     STATE._productsLoaded = true;
+    aplicarCategorias(prodRes);
+    renderCategories();
     renderProducts();
   } catch(e) {
     console.warn('No se pudieron cargar los datos iniciales:', e);
@@ -3403,7 +3405,7 @@ window.showAddProductoModal = async function() {
     <div class="form-group">
       <label>Categoría</label>
       <select id="prod-categoria">
-        ${STATE.categories.filter(c => c.id !== 'todos').map(c => `<option value="${c.id}">${c.nombre}</option>`).join('')}
+        ${opcionesCategoria()}
       </select>
     </div>
     <div class="form-group">
@@ -3535,7 +3537,7 @@ window.showEditProductoModal = async function(prod_id) {
     <div class="form-group">
       <label>Categoría</label>
       <select id="edit-prod-categoria">
-        ${STATE.categories.filter(c => c.id !== 'todos').map(c => `<option value="${c.id}" ${c.nombre === prod.categoria ? 'selected' : ''}>${c.nombre}</option>`).join('')}
+        ${opcionesCategoria(prod.categoria)}
       </select>
     </div>
     <div class="form-group">
@@ -6026,16 +6028,8 @@ async function loadProductsFromAPI() {
         receta_base_id: p.receta_base_id || null
       }));
 
-      // Actualizar categorías dinámicamente
-      const cats = [...new Set(STATE.products.map(p => p.categoria))];
-      STATE.categories = [
-        { id: 'todos', nombre: 'Todos', icon: 'layout-grid' },
-        ...cats.map(c => ({
-          id: c,
-          nombre: c,
-          icon: getCategoryIcon(c)
-        }))
-      ];
+      // Categorías editables (nombre, ícono y orden vienen de la base)
+      aplicarCategorias(data);
 
       renderCategories();
       renderProducts();
@@ -6080,6 +6074,121 @@ window.showRegistrarDeudaModal = function(clientId, clientName, saldoActual, lim
   });
 };
 
+// ============================================
+// CATEGORÍAS EDITABLES (Cafés, Sodas, Matcha…)
+// STATE.categoriasTodas: todas (para los formularios); STATE.categories: las del POS (solo las
+// que tienen productos), con "Todos" primero.
+// ============================================
+const ICONOS_CATEGORIA = ['cup-soda', 'coffee', 'milk', 'glass-water', 'citrus', 'leaf', 'beer', 'wine',
+  'ice-cream-cone', 'cake-slice', 'cookie', 'croissant', 'sandwich', 'salad', 'soup', 'pizza',
+  'apple', 'banana', 'cherry', 'grape', 'egg', 'candy', 'refrigerator', 'snowflake', 'flame',
+  'dumbbell', 'plus-circle', 'tag'];
+
+function aplicarCategorias(data) {
+  const usadas = new Set((STATE.products || []).map(p => p.categoria));
+  const info = Array.isArray(data && data.categorias_info) && data.categorias_info.length ? data.categorias_info : null;
+  const todas = info
+    ? info.map(c => ({ id: c.nombre, nombre: c.nombre, icon: c.icono || 'tag', dbId: c.id }))
+    : [...usadas].map(c => ({ id: c, nombre: c, icon: getCategoryIcon(c) }));
+  // Productos con una categoría que no está en la lista (no debería pasar, pero que no se pierdan)
+  usadas.forEach(c => { if (c && !todas.some(t => t.id === c)) todas.push({ id: c, nombre: c, icon: getCategoryIcon(c) }); });
+  STATE.categoriasTodas = todas;
+  STATE.categories = [{ id: 'todos', nombre: 'Todos', icon: 'layout-grid' }, ...todas.filter(c => usadas.has(c.id))];
+  if (STATE.currentCategory !== 'todos' && !STATE.categories.some(c => c.id === STATE.currentCategory)) STATE.currentCategory = 'todos';
+}
+function opcionesCategoria(seleccionada) {
+  const lista = (STATE.categoriasTodas && STATE.categoriasTodas.length) ? STATE.categoriasTodas : STATE.categories.filter(c => c.id !== 'todos');
+  return lista.map(c => `<option value="${escHtml(c.id)}" ${c.id === seleccionada ? 'selected' : ''}>${escHtml(c.nombre)}</option>`).join('');
+}
+
+let categoriasAdmin = [];
+let iconoCategoriaSel = 'tag';
+
+window.gestionarCategorias = async function(editarId = null) {
+  try {
+    const res = await fetch('/api/categorias-productos');
+    if (!res.ok) throw new Error((await res.json()).error || 'No se pudieron cargar las categorías');
+    categoriasAdmin = await res.json();
+  } catch (e) { showToast(e.message, 'danger'); return; }
+  const ed = editarId ? categoriasAdmin.find(c => c.id === editarId) : null;
+  iconoCategoriaSel = ed ? (ed.icono || 'tag') : 'coffee';
+  const filas = categoriasAdmin.map((c, i) => `
+    <div class="cat-fila">
+      <div class="cat-mover">
+        <button type="button" title="Subir" ${i === 0 ? 'disabled' : ''} onclick="moverCategoria(${c.id}, -1)">▲</button>
+        <button type="button" title="Bajar" ${i === categoriasAdmin.length - 1 ? 'disabled' : ''} onclick="moverCategoria(${c.id}, 1)">▼</button>
+      </div>
+      <div class="cat-ico"><i data-lucide="${escHtml(c.icono || 'tag')}"></i></div>
+      <div class="cat-info"><strong>${escHtml(c.nombre)}</strong>
+        <small>${c.num_productos} producto${c.num_productos === 1 ? '' : 's'}${c.protegida ? ' · la usa el conteo de nevera' : ''}${c.num_productos === 0 ? ' · no sale en el POS hasta que tenga productos' : ''}</small></div>
+      <button class="table-btn btn-edit" type="button" onclick="gestionarCategorias(${c.id})">Editar</button>
+      ${c.protegida ? '' : `<button class="table-btn" type="button" onclick="borrarCategoriaProd(${c.id})" style="background:var(--danger); color:#fff; border:none;">Borrar</button>`}
+    </div>`).join('') || '<div class="text-muted" style="padding:14px; text-align:center;">Aún no hay categorías.</div>';
+  const iconos = ICONOS_CATEGORIA.map(ic => `<button type="button" data-icono="${ic}" class="${ic === iconoCategoriaSel ? 'sel' : ''}" title="${ic}" onclick="elegirIconoCategoria('${ic}')"><i data-lucide="${ic}"></i></button>`).join('');
+  openGenericModal('Categorías de Productos', `
+    <p class="text-muted" style="margin:0 0 10px; font-size:0.85rem;">Así se agrupan los productos en el Punto de Venta. Usa ▲▼ para ordenar los botones.</p>
+    <div class="cat-lista">${filas}</div>
+    <h4 style="margin:0 0 10px;">${ed ? `Editar: ${escHtml(ed.nombre)}` : '➕ Nueva categoría'}</h4>
+    <div class="form-group"><label>Nombre</label><input type="text" id="cat-nombre" maxlength="40" value="${ed ? escHtml(ed.nombre) : ''}" placeholder="Ej: Cafés, Sodas, Matcha" ${ed && ed.protegida ? 'disabled' : ''}></div>
+    <div class="form-group"><label>Ícono</label><div class="cat-iconos" id="cat-iconos">${iconos}</div></div>
+    ${ed ? `<small class="text-muted">Si cambias el nombre, sus ${ed.num_productos} producto${ed.num_productos === 1 ? '' : 's'} pasan al nombre nuevo.</small>
+      <div><button class="action-btn secondary" type="button" onclick="gestionarCategorias()" style="margin-top:8px;">Cancelar edición</button></div>` : ''}
+  `, async () => {
+    const nombre = (document.getElementById('cat-nombre').value || '').trim();
+    if (!ed && !nombre) { showToast('Escribe el nombre de la categoría.', 'warning'); return; }
+    try {
+      const r = await fetch(ed ? `/api/categorias-productos/${ed.id}` : '/api/categorias-productos', {
+        method: ed ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nombre: nombre || (ed && ed.nombre), icono: iconoCategoriaSel })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'No se pudo guardar');
+      showToast(d.mensaje || 'Categoría guardada.', 'success');
+      await refrescarCatalogoCategorias();
+      gestionarCategorias();
+    } catch (e) { showToast(e.message, 'danger'); }
+  });
+  DOM.btnSubmitGeneric.innerHTML = `<i data-lucide="save"></i> ${ed ? 'Guardar cambios' : 'Agregar categoría'}`;
+  lucide.createIcons();
+};
+
+window.elegirIconoCategoria = function(ic) {
+  iconoCategoriaSel = ic;
+  document.querySelectorAll('#cat-iconos button').forEach(b => b.classList.toggle('sel', b.dataset.icono === ic));
+};
+
+window.moverCategoria = async function(id, dir) {
+  const ids = categoriasAdmin.map(c => c.id);
+  const i = ids.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  try {
+    const r = await fetch('/api/categorias-productos-orden', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    if (!r.ok) throw new Error((await r.json()).error || 'No se pudo ordenar');
+    await refrescarCatalogoCategorias();
+    gestionarCategorias();
+  } catch (e) { showToast(e.message, 'danger'); }
+};
+
+window.borrarCategoriaProd = async function(id) {
+  const c = categoriasAdmin.find(x => x.id === id);
+  if (!c || !confirm(`¿Borrar la categoría "${c.nombre}"?`)) return;
+  try {
+    const r = await fetch(`/api/categorias-productos/${id}`, { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'No se pudo borrar');
+    showToast(d.mensaje || 'Categoría borrada.', 'success');
+    await refrescarCatalogoCategorias();
+    gestionarCategorias();
+  } catch (e) { showToast(e.message, 'danger'); }
+};
+
+// Vuelve a leer el catálogo para que el POS y las tablas muestren los cambios
+async function refrescarCatalogoCategorias() {
+  try { await loadProductsFromAPI(); } catch (e) { /* sin red: se verá al recargar */ }
+  if (typeof loadInventarioData === 'function') { try { await loadInventarioData(); } catch (e) {} }
+}
+
 function getCategoryIcon(category) {
   const icons = {
     'Batidos': 'cup-soda',
@@ -6088,7 +6197,8 @@ function getCategoryIcon(category) {
     'Meriendas': 'cookie',
     'General': 'tag'
   };
-  return icons[category] || 'tag';
+  const c = (STATE.categoriasTodas || []).find(x => x.id === category);
+  return (c && c.icon) || icons[category] || 'tag';
 }
 
 async function checkApiHealth() {
