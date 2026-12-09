@@ -15,12 +15,12 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=51">
+  <link rel="stylesheet" href="index.css?v=52">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="manifest.json?v=2">
   <meta name="theme-color" content="#0b0d0e">
-  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
-  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=2">
+  <link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -36,7 +36,7 @@
   <div id="turno-screen">
     <!-- Marca -->
     <div class="turno-brand">
-      <img class="turno-brand-icon brand-logo" src="logo.png" alt="Protein Bar Fit 360">
+      <img class="turno-brand-icon brand-logo" src="logo.png?v=2" onerror="if(!this.dataset.r){this.dataset.r=1;this.src='logo.png?v=2&r='+Date.now()}" alt="Protein Bar Fit 360">
       <h1>Barra Fit 360</h1>
       <p>Selecciona tu turno para iniciar la jornada</p>
     </div>
@@ -215,7 +215,7 @@
     <!-- SIDEBAR DE NAVEGACIÓN -->
     <nav class="sidebar" id="sidebar">
       <div class="sidebar-brand">
-        <img class="brand-icon brand-logo" src="logo.png" alt="Protein Bar Fit 360">
+        <img class="brand-icon brand-logo" src="logo.png?v=2" onerror="if(!this.dataset.r){this.dataset.r=1;this.src='logo.png?v=2&r='+Date.now()}" alt="Protein Bar Fit 360">
         <div class="brand-text">
           <h1>Barra Fit</h1>
           <span>Sistema v1.0</span>
@@ -2529,7 +2529,7 @@
         <div class="receipt-ticket">
           <div class="ticket-header">
             <div class="ticket-brand">
-              <img class="brand-mark brand-logo" src="logo.png" alt="Protein Bar Fit 360">
+              <img class="brand-mark brand-logo" src="logo.png?v=2" onerror="if(!this.dataset.r){this.dataset.r=1;this.src='logo.png?v=2&r='+Date.now()}" alt="Protein Bar Fit 360">
               <h4>BARRA FIT 360</h4>
             </div>
             <p>ID Transacción: <span id="receipt-id">#000</span></p>

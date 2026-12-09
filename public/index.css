@@ -4561,3 +4561,6 @@ img.brand-logo { object-fit: contain; border-radius: 0; background: #000; box-sh
 .turno-brand-icon.brand-logo { width: 110px; height: 110px; border-radius: 0; box-shadow: 0 10px 30px rgba(16, 42, 52, 0.25); }
 .brand-icon.brand-logo { width: 42px; height: 42px; min-width: 42px; }
 .ticket-brand img.brand-mark { width: 34px; height: 34px; }
+/* Safari (iPhone/iPad): la imagen como bloque, sin flex, para que pinte el logo */
+img.brand-logo { display: block; }
+.turno-brand-icon.brand-logo { margin: 0 auto 16px; }

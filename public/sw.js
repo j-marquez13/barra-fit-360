@@ -5,7 +5,7 @@
 // app3.js (catálogo en localStorage, ventas pendientes en la tablet).
 // ============================================
 
-const CACHE_NAME = 'barrafit360-v5';
+const CACHE_NAME = 'barrafit360-v6';
 const APP_SHELL = [
   './',
   './index.html',
