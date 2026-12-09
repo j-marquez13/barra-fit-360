@@ -1,4 +1,5 @@
 import * as db from '../db.js';
+import { obtenerTasas } from '../tasas.js';
 import { obtenerOpcionesLeche } from './lechesController.js';
 import { asegurarCategoria, listarCategoriasConConteo } from './categoriasController.js';
 
@@ -395,6 +396,44 @@ function fechaFiltro(v) {
   return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
+// ---------- Multimoneda en órdenes de compra ----------
+// Precios: la orden puede escribirse en la moneda del proveedor (COP, USD o VES) con una tasa;
+// el inventario siempre guarda el costo en pesos (precio × tasa).
+// Pagos: al recibir, la orden se puede pagar con varias cuentas/monedas a la vez.
+const MONEDAS_PRECIO = ['COP', 'USD', 'VES'];
+export function monedaPreciosValida(v) {
+  const m = String(v || 'COP').toUpperCase();
+  return MONEDAS_PRECIO.includes(m) ? m : 'COP';
+}
+
+// Convierte los pagos [{ metodo_pago, monto_original }] a pesos con la tasa del día.
+// La moneda sale de la cuenta (cuentas_bancarias); "Dueño" es en pesos y no sale de ninguna cuenta.
+async function resolverPagosOrden(pagos, q) {
+  if (!Array.isArray(pagos) || pagos.length === 0) return null;
+  if (pagos.length > 8) throw Object.assign(new Error('Máximo 8 pagos por orden.'), { status: 400 });
+  const cuentas = await q.query('SELECT nombre, moneda FROM cuentas_bancarias');
+  const monedaDe = new Map(cuentas.map(c => [String(c.nombre), String(c.moneda || 'COP').toUpperCase()]));
+  monedaDe.set('Dueño', 'COP');
+  let tasas = null;
+  const salida = [];
+  for (const p of pagos) {
+    const metodo = String(p.metodo_pago || '').trim();
+    const monto = parseFloat(p.monto_original);
+    if (!metodo || !monedaDe.has(metodo)) throw Object.assign(new Error(`La cuenta de pago "${metodo || '—'}" no existe.`), { status: 400 });
+    if (!Number.isFinite(monto) || monto <= 0) continue;
+    const moneda = monedaDe.get(metodo);
+    let tasa = 1;
+    if (moneda !== 'COP') {
+      if (!tasas) { const t = await obtenerTasas(); tasas = t.hoy || t.ultima; }
+      tasa = moneda === 'VES' ? parseFloat(tasas && tasas.VES) : parseFloat(tasas && tasas.USD); // USDT = USD
+      if (!(tasa > 0)) throw Object.assign(new Error('No hay tasa del día para pagar en divisas.'), { status: 400 });
+    }
+    salida.push({ metodo_pago: metodo, moneda: moneda === 'USDT' ? 'USD' : moneda, monto_original: monto, tasa_cambio: tasa, monto_cop: monto * tasa });
+  }
+  if (salida.length === 0) throw Object.assign(new Error('Coloca cuánto pagaste.'), { status: 400 });
+  return salida;
+}
+
 export async function confirmarOrdenCompra(req, res) {
   const { metodo_pago, moneda, tasa_cambio, items } = req.body;
   const proveedorId = parseInt(req.body.proveedor_id) || null;
@@ -407,9 +446,16 @@ export async function confirmarOrdenCompra(req, res) {
     return res.status(400).json({ error: 'Selecciona un método de pago.' });
   }
 
+  const monedaPrecios = monedaPreciosValida(req.body.moneda_precios);
+  const tasaPrecios = monedaPrecios === 'COP' ? 1 : parseFloat(req.body.tasa_precios);
+  if (!(tasaPrecios > 0)) {
+    return res.status(400).json({ error: `Falta la tasa para pasar los precios en ${monedaPrecios} a pesos.` });
+  }
+
   try {
-    const tasa = parseFloat(tasa_cambio) || 1;
-    const monedaPago = moneda || 'COP';
+    const esMixto = metodo_pago === 'Mixto';
+    const tasa = esMixto ? 1 : (parseFloat(tasa_cambio) || 1);
+    const monedaPago = esMixto ? 'COP' : (moneda || 'COP');
     const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
     let totalCop = 0;
     const procesados = [];
@@ -431,7 +477,13 @@ export async function confirmarOrdenCompra(req, res) {
       for (const item of items) {
         const insumoId = item.insumo_id;
         const cantidad = parseFloat(item.cantidad);
-        const costo = parseFloat(item.costo_unitario) || 0;
+        // Precio en la moneda del proveedor (si viene) → pesos con la tasa de la orden
+        const tieneOriginal = item.costo_original !== undefined && item.costo_original !== null && item.costo_original !== '';
+        const costoOriginal = tieneOriginal ? parseFloat(item.costo_original) : null;
+        if (tieneOriginal && (!Number.isFinite(costoOriginal) || costoOriginal < 0)) {
+          throw Object.assign(new Error('Los precios deben ser números mayores o iguales a 0.'), { status: 400 });
+        }
+        const costo = tieneOriginal ? costoOriginal * tasaPrecios : (parseFloat(item.costo_unitario) || 0);
 
         if (!insumoId || !cantidad || cantidad <= 0) continue;
 
@@ -446,23 +498,24 @@ export async function confirmarOrdenCompra(req, res) {
         const upp = item.por_paquete ? parseFloat(existing[0].unidades_por_paquete) || 0 : 0;
 
         procesados.push({ insumo_id: insumoId, nombre, cantidad, costo_unitario: costo, monto_cop: montoCop,
+          costo_original: tieneOriginal ? costoOriginal : (monedaPrecios === 'COP' ? costo : costo / tasaPrecios),
           unidades_por_paquete: upp > 0 ? upp : null, nombre_paquete: upp > 0 ? (existing[0].nombre_paquete || 'paquete') : null });
       }
 
       // 2. Cabecera de la orden de compra (historial).
       // La orden se crea SIN tocar el inventario: el stock se suma al "recibir".
       if (procesados.length === 0) throw Object.assign(new Error('La orden no tiene items válidos.'), { status: 400 });
-      const ordenSql = 'INSERT INTO ordenes_compra (metodo_pago, moneda, tasa_cambio, total_cop, sesion_caja_id, afecta_inventario, recibida, proveedor_id, proveedor_nombre, notas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)'
+      const ordenSql = 'INSERT INTO ordenes_compra (metodo_pago, moneda, tasa_cambio, total_cop, sesion_caja_id, afecta_inventario, recibida, proveedor_id, proveedor_nombre, notas, moneda_precios, tasa_precios) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)'
         + (isPg ? ' RETURNING id' : '');
-      const ordenRes = await tx.execute(ordenSql, [metodo_pago, monedaPago, tasa, totalCop, sesion_caja_id, false, false, proveedorId, proveedorNombre, notas]);
+      const ordenRes = await tx.execute(ordenSql, [metodo_pago, monedaPago, tasa, totalCop, sesion_caja_id, false, false, proveedorId, proveedorNombre, notas, monedaPrecios, tasaPrecios]);
       ordenId = ordenRes[0]?.id;
 
       // 3. Guardar los items de la orden.
       //    AQUÍ NO se registra plata ni stock: ambos se hacen al "recibir" la orden.
       for (const p of procesados) {
         await tx.execute(
-          'INSERT INTO ordenes_compra_items (orden_id, insumo_id, cantidad, costo_unitario, monto_cop, unidades_por_paquete, nombre_paquete) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [ordenId, p.insumo_id, p.cantidad, p.costo_unitario, p.monto_cop, p.unidades_por_paquete, p.nombre_paquete]
+          'INSERT INTO ordenes_compra_items (orden_id, insumo_id, cantidad, costo_unitario, monto_cop, unidades_por_paquete, nombre_paquete, costo_original) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+          [ordenId, p.insumo_id, p.cantidad, p.costo_unitario, p.monto_cop, p.unidades_por_paquete, p.nombre_paquete, p.costo_original]
         );
       }
     });
@@ -497,7 +550,7 @@ export async function listarOrdenesCompra(req, res) {
     if (req.query.estado === 'pendiente') cond.push(`(oc.recibida IS NULL OR oc.recibida = ${isPg ? 'FALSE' : '0'})`);
     if (req.query.estado === 'recibida') cond.push(`oc.recibida = ${isPg ? 'TRUE' : '1'}`);
     const ordenes = await db.query(`
-      SELECT oc.id, oc.fecha, oc.metodo_pago, oc.moneda, oc.tasa_cambio, oc.total_cop, oc.recibida,
+      SELECT oc.id, oc.fecha, oc.metodo_pago, oc.moneda, oc.tasa_cambio, oc.total_cop, oc.recibida, oc.moneda_precios, oc.tasa_precios, oc.pagos,
         oc.proveedor_id, COALESCE(p.nombre, oc.proveedor_nombre) AS proveedor_nombre, oc.notas,
         (SELECT COUNT(*) FROM ordenes_compra_items oci WHERE oci.orden_id = oc.id) AS num_items
       FROM ordenes_compra oc
@@ -524,7 +577,7 @@ export async function getOrdenCompraDetalle(req, res) {
     if (orden.length === 0) return res.status(404).json({ error: 'Orden no encontrada.' });
     orden[0].numero = numeroOrden(orden[0].id);
     const items = await db.query(`
-      SELECT oci.id AS item_id, oci.insumo_id, oci.cantidad, oci.cantidad_recibida, oci.costo_unitario, oci.costo_real, oci.monto_cop, oci.unidades_por_paquete, oci.nombre_paquete, i.nombre, i.unidad_medida, i.costo_unitario AS costo_inventario
+      SELECT oci.id AS item_id, oci.insumo_id, oci.cantidad, oci.cantidad_recibida, oci.costo_unitario, oci.costo_real, oci.monto_cop, oci.costo_original, oci.unidades_por_paquete, oci.nombre_paquete, i.nombre, i.unidad_medida, i.costo_unitario AS costo_inventario
       FROM ordenes_compra_items oci
       JOIN insumos i ON oci.insumo_id = i.id
       WHERE oci.orden_id = $1
@@ -566,11 +619,21 @@ export async function recibirOrdenCompra(req, res) {
     const monedaPago = o.moneda || 'COP';
     const metodoPago = o.metodo_pago;
     const cambiosCosto = []; // insumos cuyo costo cambió con lo que en verdad se pagó
+    // Precios en la moneda del proveedor: tasa del día de la recepción (si la mandan) o la de la orden
+    const monedaPrecios = monedaPreciosValida(o.moneda_precios);
+    const tasaRecibir = parseFloat(req.body.tasa_precios);
+    const tasaPrecios = monedaPrecios === 'COP' ? 1 : (tasaRecibir > 0 ? tasaRecibir : (parseFloat(o.tasa_precios) || 1));
+    const pagosPedidos = Array.isArray(req.body.pagos) && req.body.pagos.length > 0;
+    if (metodoPago === 'Mixto' && !pagosPedidos) {
+      return res.status(400).json({ error: 'Indica cómo se pagó la orden (una o varias cuentas).' });
+    }
 
     await db.transaction(async (tx) => {
       const openSession = await tx.query("SELECT id FROM sesiones_caja WHERE fecha_cierre IS NULL AND estado = 'Abierta' ORDER BY id DESC LIMIT 1");
       const sesion_caja_id = openSession.length > 0 ? openSession[0].id : null;
       let totalRecibidoCop = 0;
+      const pagos = pagosPedidos ? await resolverPagosOrden(req.body.pagos, tx) : null;
+      let numRecibidos = 0;
 
       for (const it of items) {
         const itemId = it.item_id;
@@ -583,10 +646,15 @@ export async function recibirOrdenCompra(req, res) {
         const insumoId = item[0].insumo_id;
         const costoOrden = parseFloat(item[0].costo_unitario) || 0;
         const nombre = item[0].nombre;
-        const pagado = it.monto_pagado_cop === undefined || it.monto_pagado_cop === null || it.monto_pagado_cop === '' ? null : parseFloat(it.monto_pagado_cop);
+        // Lo pagado por el insumo: en la moneda de los precios (monto_pagado) o en pesos (monto_pagado_cop)
+        const vacio = (v) => v === undefined || v === null || v === '';
+        const pagadoOrig = vacio(it.monto_pagado) ? null : parseFloat(it.monto_pagado);
+        const pagado = pagadoOrig !== null ? pagadoOrig * tasaPrecios
+          : (vacio(it.monto_pagado_cop) ? null : parseFloat(it.monto_pagado_cop));
         if (pagado !== null && (!Number.isFinite(pagado) || pagado < 0)) {
           throw Object.assign(new Error(`Lo pagado por ${nombre.trim()} debe ser un número mayor o igual a 0.`), { status: 400 });
         }
+        numRecibidos++;
         const montoCop = pagado !== null ? pagado : cantidadRecibida * costoOrden;
         const costo = montoCop / cantidadRecibida; // costo unitario real
         const anterior = (await tx.query('SELECT costo_unitario FROM insumos WHERE id = $1', [insumoId]))[0];
@@ -606,15 +674,37 @@ export async function recibirOrdenCompra(req, res) {
         // Guardar la cantidad recibida y el costo real en el item de la orden.
         await tx.execute('UPDATE ordenes_compra_items SET cantidad_recibida = $1, costo_real = $2 WHERE id = $3', [cantidadRecibida, costo, itemId]);
 
-        // Descontar la plata por lo que en verdad llegó.
-        await tx.execute(
-          'INSERT INTO gastos (sesion_caja_id, orden_compra_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-          [sesion_caja_id, id, 'REPOSICION', `Reposición de ${cantidadRecibida} ${nombre} (${numeroOrden(id)}${o.proveedor_nombre ? ', ' + o.proveedor_nombre : ''})`, montoOriginal, monedaPago, tasa, montoCop, metodoPago]
-        );
+        // Descontar la plata por lo que en verdad llegó (con un solo pago: un gasto por insumo, como siempre)
+        if (!pagos) {
+          await tx.execute(
+            'INSERT INTO gastos (sesion_caja_id, orden_compra_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+            [sesion_caja_id, id, 'REPOSICION', `Reposición de ${cantidadRecibida} ${nombre} (${numeroOrden(id)}${o.proveedor_nombre ? ', ' + o.proveedor_nombre : ''})`, montoOriginal, monedaPago, tasa, montoCop, metodoPago]
+          );
+        }
+      }
+
+      // Pagos con una o varias cuentas: deben sumar lo recibido; un gasto por cada pago
+      if (pagos) {
+        if (numRecibidos === 0) throw Object.assign(new Error('Coloca al menos una cantidad recibida.'), { status: 400 });
+        const totalPagos = pagos.reduce((a, p) => a + p.monto_cop, 0);
+        const tolerancia = Math.max(100, totalRecibidoCop * 0.005);
+        if (Math.abs(totalPagos - totalRecibidoCop) > tolerancia) {
+          const f = (n) => Math.round(n).toLocaleString('es-CO');
+          throw Object.assign(new Error(`Los pagos suman $${f(totalPagos)} y la mercancía $${f(totalRecibidoCop)}. Deben coincidir.`), { status: 400 });
+        }
+        for (const p of pagos) {
+          await tx.execute(
+            'INSERT INTO gastos (sesion_caja_id, orden_compra_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+            [sesion_caja_id, id, 'REPOSICION', `Reposición ${numeroOrden(id)}${o.proveedor_nombre ? ', ' + o.proveedor_nombre : ''} — ${numRecibidos} insumo(s)`, p.monto_original, p.moneda, p.tasa_cambio, p.monto_cop, p.metodo_pago]
+          );
+        }
+        const metodoFinal = pagos.length > 1 ? 'Mixto' : pagos[0].metodo_pago;
+        await tx.execute('UPDATE ordenes_compra SET metodo_pago = $1, moneda = $2, tasa_cambio = $3, pagos = $4 WHERE id = $5',
+          [metodoFinal, pagos.length > 1 ? 'COP' : pagos[0].moneda, pagos.length > 1 ? 1 : pagos[0].tasa_cambio, JSON.stringify(pagos), id]);
       }
 
       // Marcar la orden como recibida y actualizar el total real.
-      await tx.execute('UPDATE ordenes_compra SET recibida = $1, total_cop = $2 WHERE id = $3', [true, totalRecibidoCop, id]);
+      await tx.execute('UPDATE ordenes_compra SET recibida = $1, total_cop = $2, tasa_precios = $3 WHERE id = $4', [true, totalRecibidoCop, tasaPrecios, id]);
     });
 
     return res.json({ mensaje: 'Recepción guardada. Se sumó lo recibido al inventario y se descontó la plata.', cambios_costo: cambiosCosto });

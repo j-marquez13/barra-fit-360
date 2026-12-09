@@ -142,6 +142,10 @@ export async function initializeDatabase() {
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_id INT REFERENCES proveedores(id) ON DELETE SET NULL;');
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_nombre TEXT;');
       await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS notas TEXT;');
+      await db.execute("ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS moneda_precios VARCHAR(10) DEFAULT 'COP';");
+      await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS tasa_precios DOUBLE PRECISION DEFAULT 1;');
+      await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS pagos TEXT;');
+      await db.execute('ALTER TABLE ordenes_compra_items ADD COLUMN IF NOT EXISTS costo_original DOUBLE PRECISION;');
       // Categorías de productos editables (nombre, ícono y orden en el POS)
       await db.execute(`CREATE TABLE IF NOT EXISTS categorias_productos (
         id SERIAL PRIMARY KEY,
@@ -842,6 +846,10 @@ async function runMigrations() {
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL"); } catch(e) {}
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_nombre TEXT"); } catch(e) {}
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN notas TEXT"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN moneda_precios TEXT DEFAULT 'COP'"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN tasa_precios REAL DEFAULT 1"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN pagos TEXT"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra_items ADD COLUMN costo_original REAL"); } catch(e) {}
   // Categorías de productos editables (nombre, ícono y orden en el POS)
   await db.execute(`CREATE TABLE IF NOT EXISTS categorias_productos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

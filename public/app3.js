@@ -2315,6 +2315,48 @@ function leerPaqueteInsumo(prefijo) {
   };
 }
 
+// ---------- Orden de compra multimoneda ----------
+// Moneda de cada cuenta de pago (la que descuenta tesorería)
+const MONEDA_CUENTA_OC = { 'Efectivo COP': 'COP', 'Dueño': 'COP', 'Bancolombia': 'COP', 'Pago Móvil': 'VES', 'Binance': 'USD', 'Efectivo USD': 'USD', 'Zelle': 'USD' };
+const monedaCuentaOC = (m) => MONEDA_CUENTA_OC[m] || 'COP';
+function fmtMon(v, mon) {
+  const n = parseFloat(v) || 0;
+  if (mon === 'USD') return 'US$' + n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (mon === 'VES') return 'Bs ' + n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '$' + n.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+const tasaDiaOC = (mon) => mon === 'COP' ? 1 : (parseFloat((STATE.tasasRef || {})[mon]) || 0);
+const monedaPreciosOC = () => document.getElementById('oc-moneda-precios')?.value || 'COP';
+function tasaPreciosOC() {
+  const m = monedaPreciosOC();
+  return m === 'COP' ? 1 : (parseFloat(document.getElementById('oc-tasa-precios')?.value) || 0);
+}
+// Precio unitario del insumo en la moneda de los precios (el escrito, o el costo del inventario convertido)
+function precioOC(item) {
+  const st = estadoOrdenItem(item);
+  if (st.precio !== undefined && st.precio !== '') return parseFloat(st.precio) || 0;
+  const t = tasaPreciosOC();
+  const costo = parseFloat(item.costo_unitario) || 0;
+  if (monedaPreciosOC() === 'COP') return costo;
+  return t > 0 ? Math.round(costo / t * 100) / 100 : 0;
+}
+window.cambiarMonedaPreciosOC = function () {
+  const m = monedaPreciosOC();
+  const grupo = document.getElementById('oc-tasa-grupo');
+  if (grupo) grupo.style.display = m === 'COP' ? 'none' : '';
+  const lbl = document.getElementById('oc-tasa-mon');
+  if (lbl) lbl.textContent = m;
+  const inp = document.getElementById('oc-tasa-precios');
+  if (inp && m !== 'COP') inp.value = tasaDiaOC(m) || '';
+  const th = document.getElementById('oc-th-precio');
+  if (th) th.textContent = `Precio Unit. (${m})`;
+  // Cambió la moneda: los precios escritos ya no valen, se vuelven a calcular desde el inventario
+  for (const k of Object.keys(ordenSeleccionState)) delete ordenSeleccionState[k].precio;
+  document.querySelectorAll('#tbody-orden .orden-precio').forEach(i => { i.value = ''; i.dataset.editado = ''; });
+  if (m !== 'COP' && !tasaDiaOC(m)) showToast('No hay tasa del día: escribe la tasa a mano.', 'warning');
+  renderOrdenCompraTable();
+};
+
 function estadoOrdenItem(item) {
   const st = ordenSeleccionState[String(item.id)];
   return st || { checked: (item.por_comprar > 0), qty: '' };
@@ -2324,8 +2366,11 @@ function estadoOrdenItem(item) {
 function guardarEstadoFila(tr) {
   const chk = tr.querySelector('.chk-orden-item');
   const qty = tr.querySelector('.orden-qty');
+  const precio = tr.querySelector('.orden-precio');
   if (!chk) return;
-  ordenSeleccionState[chk.dataset.id] = { checked: chk.checked, qty: qty ? qty.value : '' };
+  const antes = ordenSeleccionState[chk.dataset.id] || {};
+  ordenSeleccionState[chk.dataset.id] = { checked: chk.checked, qty: qty ? qty.value : '',
+    precio: precio && precio.dataset.editado ? precio.value : antes.precio };
 }
 
 window.loadOrdenCompra = async function() {
@@ -2384,7 +2429,8 @@ function renderOrdenCompraTable() {
     const sel = estadoOrdenItem(item);
     const checked = sel.checked;
     const qtyVal = sel.qty || '';
-    const costoTxt = `$${item.costo_unitario.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}`;
+    const monP = monedaPreciosOC();
+    const precio = precioOC(item);
     return `<tr class="${checked ? 'oc-fila-sel' : ''}">
       <td><input type="checkbox" class="chk-orden-item" data-id="${item.id}" ${checked ? 'checked' : ''}></td>
       <td><strong>${item.nombre}</strong>${upp ? `<div class="text-muted" style="font-size:0.75rem;">📦 ${nombrePaq(item, 1)} de ${fmtNumOrden(upp)} ${item.unidad_medida}</div>` : ''}</td>
@@ -2393,7 +2439,8 @@ function renderOrdenCompraTable() {
       <td style="color:${sugeridoColor}; font-weight:bold;">${sugeridoTxt} ${item.unidad_medida}${sugeridoPaq}</td>
       <td><input type="number" class="orden-qty" data-id="${item.id}" value="${qtyVal}" min="0" step="any" placeholder="${ph}" style="width:100px; background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);">
         ${upp ? `<div class="text-muted orden-qty-und" style="font-size:0.75rem;">${nombrePaq(item)}</div>` : ''}</td>
-      <td>${costoTxt}${upp ? `<div class="text-muted" style="font-size:0.75rem;">$${fmtNumOrden(item.costo_unitario * upp)} el ${nombrePaq(item, 1)}</div>` : ''}</td>
+      <td><input type="number" class="orden-precio" data-id="${item.id}" value="${precio}" min="0" step="any" ${sel.precio !== undefined && sel.precio !== '' ? 'data-editado="1"' : ''} title="Precio por unidad en ${monP}" style="width:110px; background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);">
+        <div class="text-muted orden-precio-paq" style="font-size:0.75rem;">${upp ? `${fmtMon(precio * upp, monP)} el ${nombrePaq(item, 1)}` : (monP !== 'COP' ? '≈ ' + fmtMon(precio * tasaPreciosOC(), 'COP') : '')}</div></td>
       <td class="orden-item-total" style="font-weight:bold; color:var(--success);">$0</td>
     </tr>`;
   }).join('');
@@ -2405,6 +2452,11 @@ function renderOrdenCompraTable() {
     updateOrdenTotal();
   }));
   tbody.querySelectorAll('.orden-qty').forEach(inp => inp.addEventListener('input', (e) => {
+    guardarEstadoFila(e.target.closest('tr'));
+    updateOrdenTotal();
+  }));
+  tbody.querySelectorAll('.orden-precio').forEach(inp => inp.addEventListener('input', (e) => {
+    e.target.dataset.editado = '1';
     guardarEstadoFila(e.target.closest('tr'));
     updateOrdenTotal();
   }));
@@ -2434,8 +2486,10 @@ function updateOrdenTotal() {
     const cantidad = (parseFloat(st.qty) || 0) * (uppDe(item) || 1);
     if (cantidad <= 0) return;
     numItems++;
-    total += cantidad * (parseFloat(item.costo_unitario) || 0);
+    total += cantidad * precioOC(item);
   });
+  const monP = monedaPreciosOC();
+  const tasaP = tasaPreciosOC();
   const resumenItems = document.getElementById('orden-resumen-items');
   if (resumenItems) resumenItems.textContent = String(numItems);
 
@@ -2449,16 +2503,21 @@ function updateOrdenTotal() {
       if (!item) return;
       const upp = uppDe(item);
       const cantidad = (parseFloat(qty.value) || 0) * (upp || 1);
-      const subtotal = cantidad * (parseFloat(item.costo_unitario) || 0);
+      const precio = precioOC(item);
+      const subtotal = cantidad * precio;
       const und = tr.querySelector('.orden-qty-und');
       if (und) und.textContent = cantidad > 0 ? `${nombrePaq(item)} = ${fmtNumOrden(cantidad)} ${item.unidad_medida}` : nombrePaq(item);
+      const paq = tr.querySelector('.orden-precio-paq');
+      if (paq) paq.textContent = upp ? `${fmtMon(precio * upp, monP)} el ${nombrePaq(item, 1)}` : (monP !== 'COP' ? '≈ ' + fmtMon(precio * tasaP, 'COP') : '');
       const cell = tr.querySelector('.orden-item-total');
-      if (cell) cell.textContent = '$' + subtotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 });
+      if (cell) cell.textContent = fmtMon(subtotal, monP);
     });
   }
 
-  if (valTotal) valTotal.textContent = '$' + total.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 });
-  return total;
+  if (valTotal) valTotal.textContent = fmtMon(total, monP);
+  const valCop = document.getElementById('val-total-orden-cop');
+  if (valCop) valCop.textContent = monP !== 'COP' ? (tasaP > 0 ? `≈ ${fmtMon(total * tasaP, 'COP')} COP (tasa ${fmtNumOrden(tasaP)})` : 'Falta la tasa') : '';
+  return total * (monP === 'COP' ? 1 : tasaP); // en pesos
 }
 
 function getOrdenSeleccion() {
@@ -2471,7 +2530,8 @@ function getOrdenSeleccion() {
     // Siempre se manda en UNIDADES (lo que suma al inventario); por_paquete guarda el paquete en la orden
     const cantidad = (parseFloat(st.qty) || 0) * (upp || 1);
     if (cantidad <= 0) return;
-    items.push({ insumo_id: item.id, cantidad, costo_unitario: parseFloat(item.costo_unitario) || 0, por_paquete: upp > 0 });
+    const precio = precioOC(item);
+    items.push({ insumo_id: item.id, cantidad, costo_original: precio, costo_unitario: precio * tasaPreciosOC(), por_paquete: upp > 0 });
   });
   return items;
 }
@@ -2484,8 +2544,11 @@ window.confirmarOrdenCompra = async function() {
   }
 
   const metodo_pago = document.getElementById('orden-metodo').value;
-  const moneda = document.getElementById('orden-moneda').value;
-  const tasa_cambio = document.getElementById('orden-tasa').value || '1';
+  const moneda = metodo_pago === 'Mixto' ? 'COP' : monedaCuentaOC(metodo_pago);
+  const tasa_cambio = tasaDiaOC(moneda) || 1;
+  const moneda_precios = monedaPreciosOC();
+  const tasa_precios = tasaPreciosOC();
+  if (moneda_precios !== 'COP' && !(tasa_precios > 0)) { showToast(`Escribe la tasa: cuántos pesos vale 1 ${moneda_precios}.`, 'warning'); return; }
   const proveedor_id = document.getElementById('orden-proveedor')?.value || '';
   const notas = (document.getElementById('orden-notas')?.value || '').trim();
   const proveedor = proveedoresOC.find(p => String(p.id) === String(proveedor_id));
@@ -2494,17 +2557,18 @@ window.confirmarOrdenCompra = async function() {
   const lista = items.map(it => {
     const ins = ordenCompraItems.find(o => o.id === it.insumo_id);
     const nombre = ins ? ins.nombre : ('Insumo #' + it.insumo_id);
-    const subtotal = it.cantidad * it.costo_unitario;
-    return `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>${nombre} × ${ins ? textoCantidadPaquete(it.cantidad, ins) : it.cantidad}</span><strong>$${subtotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</strong></div>`;
+    const subtotal = it.cantidad * it.costo_original;
+    return `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>${nombre} × ${ins ? textoCantidadPaquete(it.cantidad, ins) : it.cantidad}</span><strong>${fmtMon(subtotal, moneda_precios)}</strong></div>`;
   }).join('');
 
   openGenericModal('Confirmar Compra', `
     <p class="text-muted" style="margin-bottom:12px;">¿Confirmas esta orden de compra? Se registrará la compra; la plata se descontará y la mercancía se sumará al inventario cuando la recibas.</p>
     <div style="max-height:240px; overflow-y:auto;">${lista}</div>
     <div style="display:flex; justify-content:space-between; border-top:1px solid var(--border-glass); padding-top:10px; margin-top:10px; font-size:1.15em; font-weight:800;">
-      <span>Total</span><span style="color:var(--success);">$${total.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
+      <span>Total</span><span style="color:var(--success);">${fmtMon(total / (tasa_precios || 1), moneda_precios)}</span>
     </div>
-    <div class="text-muted" style="margin-top:8px; font-size:0.8rem;">Proveedor: <strong>${proveedor ? escHtml(proveedor.nombre) : 'sin proveedor'}</strong> · Pago: ${metodo_pago} (${moneda})</div>
+    ${moneda_precios !== 'COP' ? `<div class="text-muted" style="text-align:right; font-size:0.85rem;">≈ ${fmtMon(total, 'COP')} COP con tasa ${fmtNumOrden(tasa_precios)}</div>` : ''}
+    <div class="text-muted" style="margin-top:8px; font-size:0.8rem;">Proveedor: <strong>${proveedor ? escHtml(proveedor.nombre) : 'sin proveedor'}</strong> · Pago: ${metodo_pago === 'Mixto' ? 'varias cuentas (se define al recibir)' : `${metodo_pago} (${moneda})`}</div>
     ${notas ? `<div class="text-muted" style="margin-top:4px; font-size:0.8rem;">Notas: ${escHtml(notas)}</div>` : ''}
   `, async () => {
     const btn = DOM.btnSubmitGeneric;
@@ -2515,7 +2579,7 @@ window.confirmarOrdenCompra = async function() {
       const res = await fetch('/api/inventario/orden-compra/confirmar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ metodo_pago, moneda, tasa_cambio, items, proveedor_id: proveedor_id || null, notas })
+        body: JSON.stringify({ metodo_pago, moneda, tasa_cambio, items, proveedor_id: proveedor_id || null, notas, moneda_precios, tasa_precios })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al confirmar la compra');
@@ -2576,7 +2640,7 @@ window.loadHistorialCompras = async function() {
         <td>${fecha}<div class="text-muted" style="font-size:0.75rem;">${hora}</div></td>
         <td>${o.proveedor_nombre ? escHtml(o.proveedor_nombre) : '<span class="text-muted">—</span>'}${o.notas ? `<div class="text-muted" style="font-size:0.75rem; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escHtml(o.notas)}">📝 ${escHtml(o.notas)}</div>` : ''}</td>
         <td>${o.num_items || 0}</td>
-        <td>${escHtml(o.metodo_pago)}<div class="text-muted" style="font-size:0.75rem;">${escHtml(o.moneda)}</div></td>
+        <td>${escHtml(o.metodo_pago === 'Mixto' ? 'Varias cuentas' : o.metodo_pago)}<div class="text-muted" style="font-size:0.75rem;">${o.moneda_precios && o.moneda_precios !== 'COP' ? 'Precios en ' + escHtml(o.moneda_precios) : escHtml(o.moneda)}</div></td>
         <td class="font-outfit" style="color:var(--success); text-align:right; font-weight:700;">$${fmtNumOrden(o.total_cop)}</td>
         <td>${estadoHtml}</td>
         <td style="text-align:right; white-space:nowrap;">
@@ -2702,6 +2766,18 @@ function ordenRecibida(o) {
   return r === true || r === 1 || r === '1' || r === 't' || r === 'true' || r === 'TRUE';
 }
 // Cada renglón de la orden ya calculado (recibida: lo que llegó y lo que se pagó; si no, lo pedido)
+// Moneda y tasa en que se muestran los precios de una orden guardada
+const monDocOC = (o) => (o && o.moneda_precios && o.moneda_precios !== 'COP') ? o.moneda_precios : 'COP';
+const tasaDocOC = (o) => monDocOC(o) === 'COP' ? 1 : (parseFloat(o.tasa_precios) || 1);
+function pagosDeOC(o) {
+  try { const p = typeof o.pagos === 'string' ? JSON.parse(o.pagos) : o.pagos; return Array.isArray(p) ? p : []; } catch (e) { return []; }
+}
+function textoPagosOC(o) {
+  const p = pagosDeOC(o);
+  if (p.length) return p.map(x => `${escHtml(x.metodo_pago)}: ${fmtMon(x.monto_original, x.moneda)}`).join('<br>');
+  return o.metodo_pago === 'Mixto' ? 'Varias cuentas (se define al recibir)' : `${escHtml(o.metodo_pago)} (${escHtml(o.moneda)})`;
+}
+
 function lineasOrdenOC(items) {
   return (items || []).map(it => {
     const recibido = it.cantidad_recibida !== null && it.cantidad_recibida !== undefined && it.costo_real !== null && it.costo_real !== undefined;
@@ -2735,15 +2811,15 @@ window.verDetalleOrdenCompra = async function(id) {
           ${l.difCant ? `<div class="text-muted" style="font-size:0.75rem;">Pedido: ${textoCantidadPaquete(l.cantidad, l)}</div>` : ''}
           ${l.cambioCosto ? `<div class="text-muted" style="font-size:0.75rem;">Costo c/u: pedido $${fmtNumOrden(l.costo_unitario)} → pagado <span style="color:${l.costo_real > l.costo_unitario ? 'var(--danger)' : 'var(--success)'};">$${fmtNumOrden(l.costo_real)}</span></div>` : ''}</td>
         <td>${l.cantTxt}</td>
-        <td class="num">$${fmtNumOrden(l.costo)}</td>
-        <td class="num"><strong>$${fmtNumOrden(l.monto)}</strong></td>
+        <td class="num">${fmtMon(l.costo / tasaDocOC(o), monDocOC(o))}</td>
+        <td class="num"><strong>${fmtMon(l.monto / tasaDocOC(o), monDocOC(o))}</strong></td>
       </tr>`).join('');
     openGenericModal(`Orden de Compra ${o.numero}`, `
       <div class="oc-doc-cab">
         <div><div class="k">Fecha</div>${o.fecha ? new Date(o.fecha).toLocaleString() : '—'}</div>
         <div><div class="k">Estado</div>${recibida ? '<span class="status-pill status-ok">Recibida</span>' : '<span class="status-pill status-warn">Pendiente por recibir</span>'}</div>
         <div><div class="k">Proveedor</div>${o.proveedor_nombre ? `<strong>${escHtml(o.proveedor_nombre)}</strong>${o.proveedor_telefono ? `<div class="text-muted">📞 ${escHtml(o.proveedor_telefono)}</div>` : ''}` : '<span class="text-muted">Sin proveedor</span>'}</div>
-        <div><div class="k">Pago</div>${escHtml(o.metodo_pago)} (${escHtml(o.moneda)})</div>
+        <div><div class="k">Pago</div>${textoPagosOC(o)}</div>
       </div>
       <div style="max-height:280px; overflow-y:auto;">
         <table class="oc-doc-tabla">
@@ -2752,8 +2828,9 @@ window.verDetalleOrdenCompra = async function(id) {
         </table>
       </div>
       <div style="display:flex; justify-content:space-between; border-top:1px solid var(--border-glass); padding-top:10px; margin-top:10px; font-size:1.15em; font-weight:800;">
-        <span>Total${recibida ? ' pagado' : ''}</span><span style="color:var(--success);">$${fmtNumOrden(o.total_cop)}</span>
+        <span>Total${recibida ? ' pagado' : ''}</span><span style="color:var(--success);">${fmtMon(o.total_cop / tasaDocOC(o), monDocOC(o))}</span>
       </div>
+      ${monDocOC(o) !== 'COP' ? `<div class="text-muted" style="text-align:right; font-size:0.85rem;">≈ ${fmtMon(o.total_cop, 'COP')} COP con tasa ${fmtNumOrden(tasaDocOC(o))}</div>` : ''}
       ${o.notas ? `<div style="margin-top:10px; padding:8px 10px; border-radius:8px; background:rgba(16, 42, 52, 0.04); font-size:0.85rem;">📝 ${escHtml(o.notas)}</div>` : ''}
       <div class="oc-acciones">
         <button class="action-btn secondary" type="button" onclick="enviarOrdenWhatsApp(${o.id})"><i data-lucide="message-circle"></i> Enviar por WhatsApp</button>
@@ -2778,8 +2855,8 @@ function htmlDocumentoOrden(o, items) {
       <td class="c">${i + 1}</td>
       <td>${escHtml(l.nombre)}${l.difCant ? `<div class="sub">Pedido: ${textoCantidadPaquete(l.cantidad, l)}</div>` : ''}</td>
       <td>${l.cantTxt}</td>
-      <td class="r">${dinero(l.costo)}</td>
-      <td class="r">${dinero(l.monto)}</td>
+      <td class="r">${monDocOC(o) === 'COP' ? dinero(l.costo) : fmtMon(l.costo / tasaDocOC(o), monDocOC(o))}</td>
+      <td class="r">${monDocOC(o) === 'COP' ? dinero(l.monto) : fmtMon(l.monto / tasaDocOC(o), monDocOC(o))}</td>
     </tr>`).join('');
   const dato = (k, v) => v ? `<div><span class="k">${k}</span> ${escHtml(v)}</div>` : '';
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${o.numero} — ${NEGOCIO_OC}</title>
@@ -2839,9 +2916,9 @@ function htmlDocumentoOrden(o, items) {
     </div>
     <div class="caja">
       <h3>Condiciones</h3>
-      ${dato('Forma de pago:', o.metodo_pago)}
-      ${dato('Moneda:', o.moneda)}
-      ${o.moneda && o.moneda !== 'COP' ? dato('Tasa de cambio:', String(parseFloat(o.tasa_cambio) || 1)) : ''}
+      ${pagosDeOC(o).length ? pagosDeOC(o).map(p => dato(p.metodo_pago + ':', fmtMon(p.monto_original, p.moneda))).join('') : dato('Forma de pago:', o.metodo_pago === 'Mixto' ? 'Varias cuentas' : o.metodo_pago)}
+      ${dato('Precios en:', monDocOC(o))}
+      ${monDocOC(o) !== 'COP' ? dato('Tasa:', fmtNumOrden(tasaDocOC(o)) + ' COP por 1 ' + monDocOC(o)) : ''}
       ${dato('Insumos:', String(lineas.length))}
     </div>
   </div>
@@ -2850,7 +2927,8 @@ function htmlDocumentoOrden(o, items) {
     <tbody>${filas}</tbody>
   </table>
   <div class="totales"><table>
-    <tr class="t"><td>TOTAL${recibida ? ' PAGADO' : ''}</td><td class="r">${dinero(o.total_cop)} COP</td></tr>
+    <tr class="t"><td>TOTAL${recibida ? ' PAGADO' : ''}</td><td class="r">${monDocOC(o) === 'COP' ? dinero(o.total_cop) + ' COP' : fmtMon(o.total_cop / tasaDocOC(o), monDocOC(o))}</td></tr>
+    ${monDocOC(o) !== 'COP' ? `<tr><td>Equivale a</td><td class="r">${dinero(o.total_cop)} COP</td></tr>` : ''}
   </table></div>
   ${o.notas ? `<div class="notas"><strong>Notas:</strong> ${escHtml(o.notas)}</div>` : ''}
   <div class="firmas"><div>Elaborado por</div><div>Recibido / Proveedor</div></div>
@@ -2894,7 +2972,7 @@ window.enviarOrdenWhatsApp = async function(id) {
       '',
       ...lineas.map((l, i) => `${i + 1}. ${l.nombre} — ${l.cantTxt}`),
       '',
-      `*Total: $${fmtNumOrden(o.total_cop)} COP*`,
+      monDocOC(o) === 'COP' ? `*Total: $${fmtNumOrden(o.total_cop)} COP*` : `*Total: ${fmtMon(o.total_cop / tasaDocOC(o), monDocOC(o))}*`,
       o.notas ? `Notas: ${o.notas}` : '',
       '',
       '¡Gracias!'
@@ -2908,6 +2986,74 @@ window.enviarOrdenWhatsApp = async function(id) {
   }
 };
 
+// ---------- Pagos de la orden al recibir (una o varias cuentas/monedas) ----------
+function opcionesCuentasOC(sel) {
+  const metodos = [...document.querySelectorAll('#orden-metodo option')].map(o => o.value).filter(v => v && v !== 'Mixto');
+  return metodos.map(m => `<option value="${escHtml(m)}"${m === sel ? ' selected' : ''}>${escHtml(m)} (${monedaCuentaOC(m)})</option>`).join('');
+}
+window.agregarPagoOC = function (metodo) {
+  const cont = document.getElementById('oc-pagos-filas');
+  if (!cont) return;
+  const primera = cont.children.length === 0;
+  if (!primera) window._ocPagoAuto = false;
+  const div = document.createElement('div');
+  div.className = 'oc-pago-fila';
+  div.innerHTML = `<select class="oc-pago-metodo">${opcionesCuentasOC(metodo || 'Efectivo COP')}</select>
+    <input type="number" class="oc-pago-monto" min="0" step="any" placeholder="Monto">
+    <span class="oc-pago-eq text-muted"></span>
+    <button type="button" class="oc-pago-quitar" title="Quitar" onclick="this.closest('.oc-pago-fila').remove(); window._ocPagoAuto=false; pintarPagosOC();">✕</button>`;
+  cont.appendChild(div);
+  div.querySelector('.oc-pago-metodo').addEventListener('change', () => pintarPagosOC(true));
+  div.querySelector('.oc-pago-monto').addEventListener('input', () => { window._ocPagoAuto = false; pintarPagosOC(); });
+  if (!primera) {
+    // La nueva fila propone lo que falta, en la moneda de su cuenta
+    const falta = (window._ocTotalCop || 0) - estadoPagosOC().pagadoCop;
+    const t = tasaDiaOC(monedaCuentaOC(div.querySelector('.oc-pago-metodo').value));
+    if (falta > 0 && t > 0) div.querySelector('.oc-pago-monto').value = Math.round(falta / t * 100) / 100;
+  }
+  pintarPagosOC(true);
+};
+function leerPagosOC() {
+  return [...document.querySelectorAll('.oc-pago-fila')].map(f => ({
+    metodo_pago: f.querySelector('.oc-pago-metodo').value,
+    monto_original: parseFloat(f.querySelector('.oc-pago-monto').value) || 0
+  })).filter(p => p.monto_original > 0);
+}
+function estadoPagosOC() {
+  let pagadoCop = 0, sinTasa = false;
+  for (const p of leerPagosOC()) {
+    const t = tasaDiaOC(monedaCuentaOC(p.metodo_pago));
+    if (!(t > 0)) { sinTasa = true; continue; }
+    pagadoCop += p.monto_original * t;
+  }
+  const total = window._ocTotalCop || 0;
+  const dif = pagadoCop - total;
+  const tol = Math.max(100, total * 0.005);
+  if (sinTasa) return { ok: false, pagadoCop, dif, msg: 'No hay tasa del día para pagar en divisas.' };
+  if (Math.abs(dif) > tol) return { ok: false, pagadoCop, dif, msg: dif < 0 ? `Falta pagar $${Math.round(-dif).toLocaleString('es-CO')}.` : `Los pagos pasan el total por $${Math.round(dif).toLocaleString('es-CO')}.` };
+  return { ok: true, pagadoCop, dif, msg: '' };
+}
+window.pintarPagosOC = function (recalcularAuto) {
+  const filas = [...document.querySelectorAll('.oc-pago-fila')];
+  // Con una sola fila sin tocar, el monto sigue al total (en la moneda de esa cuenta)
+  if (window._ocPagoAuto && filas.length === 1) {
+    const t = tasaDiaOC(monedaCuentaOC(filas[0].querySelector('.oc-pago-metodo').value));
+    filas[0].querySelector('.oc-pago-monto').value = t > 0 ? Math.round((window._ocTotalCop || 0) / t * 100) / 100 : '';
+  }
+  filas.forEach(f => {
+    const mon = monedaCuentaOC(f.querySelector('.oc-pago-metodo').value);
+    const monto = parseFloat(f.querySelector('.oc-pago-monto').value) || 0;
+    const t = tasaDiaOC(mon);
+    f.querySelector('.oc-pago-eq').textContent = mon === 'COP' ? 'COP' : (t > 0 ? `${mon} ≈ $${Math.round(monto * t).toLocaleString('es-CO')}` : `${mon} · sin tasa`);
+  });
+  const est = estadoPagosOC();
+  const el = document.getElementById('oc-pagos-estado');
+  if (el) {
+    el.className = 'oc-pagos-estado ' + (est.ok ? 'ok' : 'mal');
+    el.textContent = est.ok ? `✔ Pagado $${Math.round(est.pagadoCop).toLocaleString('es-CO')} — cuadra con la mercancía` : est.msg;
+  }
+};
+
 window.recibirOrdenCompra = async function(id) {
   try {
     const res = await fetch('/api/inventario/ordenes-compra/' + id);
@@ -2917,15 +3063,21 @@ window.recibirOrdenCompra = async function(id) {
 
     const fmt = (v) => (parseFloat(v) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     const estiloInput = 'background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);';
+    const ord = data.orden;
+    const monP = monDocOC(ord);
+    const tasaOrden = tasaDocOC(ord);
+    // Precio pedido de cada insumo en la moneda del proveedor
+    const precioPedido = (it) => it.costo_original !== null && it.costo_original !== undefined && monP !== 'COP'
+      ? parseFloat(it.costo_original) || 0 : (parseFloat(it.costo_unitario) || 0) / tasaOrden;
     const filas = items.map(it => `
-      <div class="recibir-fila" data-item-id="${it.item_id}" data-upp="${uppDe(it) || 1}" data-costo-orden="${parseFloat(it.costo_unitario) || 0}" data-costo-inventario="${parseFloat(it.costo_inventario) || 0}" style="padding:10px 0; border-bottom:1px solid var(--border-glass);">
-        <div style="margin-bottom:6px;"><strong>${it.nombre}</strong> <span class="text-muted">(pedido: ${textoCantidadPaquete(it.cantidad, it)} a $${fmt(it.costo_unitario)} c/u = $${fmt(it.cantidad * it.costo_unitario)})</span></div>
+      <div class="recibir-fila" data-item-id="${it.item_id}" data-upp="${uppDe(it) || 1}" data-costo-orden="${precioPedido(it)}" data-costo-inventario="${parseFloat(it.costo_inventario) || 0}" style="padding:10px 0; border-bottom:1px solid var(--border-glass);">
+        <div style="margin-bottom:6px;"><strong>${it.nombre}</strong> <span class="text-muted">(pedido: ${textoCantidadPaquete(it.cantidad, it)} a ${fmtMon(precioPedido(it), monP)} c/u = ${fmtMon(it.cantidad * precioPedido(it), monP)})</span></div>
         <div style="display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap;">
           <label style="display:flex; flex-direction:column; font-size:0.8em; gap:3px;" class="text-muted">Llegó (${uppDe(it) ? `${nombrePaq(it)} de ${fmtNumOrden(uppDe(it))}` : (it.unidad_medida || 'und')})
             <input type="number" class="recibir-qty" value="${Math.round(it.cantidad / (uppDe(it) || 1) * 1000) / 1000}" min="0" step="any" style="width:110px; ${estiloInput}">
           </label>
-          <label style="display:flex; flex-direction:column; font-size:0.8em; gap:3px;" class="text-muted">Pagaste en total (pesos)
-            <input type="number" class="recibir-pagado" value="${Math.round(it.cantidad * it.costo_unitario * 100) / 100}" min="0" step="any" style="width:140px; ${estiloInput}">
+          <label style="display:flex; flex-direction:column; font-size:0.8em; gap:3px;" class="text-muted">Pagaste en total (${monP === 'COP' ? 'pesos' : monP})
+            <input type="number" class="recibir-pagado" value="${Math.round(it.cantidad * precioPedido(it) * 100) / 100}" min="0" step="any" style="width:140px; ${estiloInput}">
           </label>
           <div class="recibir-costo" style="font-size:0.85em; padding-bottom:6px;"></div>
         </div>
@@ -2934,8 +3086,16 @@ window.recibirOrdenCompra = async function(id) {
     openGenericModal(`Recibir Mercancía — ${data.orden.numero || numeroOrdenOC(id)}${data.orden.proveedor_nombre ? ' (' + data.orden.proveedor_nombre + ')' : ''}`, `
       <p class="text-muted" style="margin-bottom:12px;">Coloca lo que <strong>en verdad llegó</strong> y lo que <strong>en verdad pagaste</strong> por cada insumo.
       Si te costó más (o menos), el sistema saca el <strong>costo nuevo</strong> por unidad y se lo pone al inventario. Se suma lo que llegó y se descuenta lo pagado.</p>
-      <div style="max-height:360px; overflow-y:auto;">${filas}</div>
+      ${monP !== 'COP' ? `<div class="form-group" style="max-width:260px;"><label>Tasa de hoy: pesos por 1 ${monP}</label>
+        <input type="number" id="recibir-tasa" value="${tasaDiaOC(monP) || tasaOrden}" min="0.000001" step="any" style="${estiloInput}"></div>` : ''}
+      <div style="max-height:300px; overflow-y:auto;">${filas}</div>
       <div id="recibir-total" style="display:flex; justify-content:space-between; padding-top:10px; font-weight:800;"></div>
+      <div class="oc-pagos">
+        <div class="oc-pagos-tit">💳 ¿Cómo se pagó? <small>puedes usar varias cuentas y monedas</small></div>
+        <div id="oc-pagos-filas"></div>
+        <button type="button" class="action-btn secondary" style="margin-top:6px;" onclick="agregarPagoOC()">+ Otro pago</button>
+        <div id="oc-pagos-estado" class="oc-pagos-estado"></div>
+      </div>
     `, async () => {
       const btn = DOM.btnSubmitGeneric;
       btn.disabled = true;
@@ -2949,14 +3109,25 @@ window.recibirOrdenCompra = async function(id) {
           const txt = fila.querySelector('.recibir-pagado').value.trim();
           const pagado = parseFloat(txt);
           if (txt === '' || isNaN(pagado) || pagado < 0) throw new Error('Coloca cuánto pagaste por cada insumo que llegó.');
-          recibidos.push({ item_id: fila.dataset.itemId, cantidad_recibida: qty, monto_pagado_cop: pagado });
+          recibidos.push(monP === 'COP'
+            ? { item_id: fila.dataset.itemId, cantidad_recibida: qty, monto_pagado_cop: pagado }
+            : { item_id: fila.dataset.itemId, cantidad_recibida: qty, monto_pagado: pagado });
         }
         if (recibidos.length === 0) throw new Error('Coloca al menos una cantidad recibida.');
+        const tasaRec = monP === 'COP' ? 1 : parseFloat(document.getElementById('recibir-tasa')?.value);
+        if (!(tasaRec > 0)) throw new Error(`Escribe la tasa: cuántos pesos vale 1 ${monP}.`);
+
+        // Pagos: con una sola cuenta igual a la de la orden se registra como siempre (un gasto por insumo)
+        const pagos = leerPagosOC();
+        if (pagos.length === 0) throw new Error('Indica cómo se pagó.');
+        const est = estadoPagosOC();
+        if (!est.ok) throw new Error(est.msg);
+        const comoSiempre = pagos.length === 1 && pagos[0].metodo_pago === ord.metodo_pago && monP === 'COP' && monedaCuentaOC(ord.metodo_pago) === 'COP';
 
         const r = await fetch('/api/inventario/ordenes-compra/' + id + '/recibir', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items: recibidos })
+          body: JSON.stringify({ items: recibidos, tasa_precios: tasaRec, ...(comoSiempre ? {} : { pagos }) })
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Error al recibir la orden');
@@ -2978,10 +3149,11 @@ window.recibirOrdenCompra = async function(id) {
     // Mientras no se toque "Pagaste", sigue a la cantidad (llegó × costo de la orden).
     const pintarCostos = () => {
       let total = 0;
+      const tasaR = monP === 'COP' ? 1 : (parseFloat(document.getElementById('recibir-tasa')?.value) || 0);
       document.querySelectorAll('.recibir-fila').forEach(fila => {
         const upp = parseFloat(fila.dataset.upp) || 1;
         const qty = parseFloat(fila.querySelector('.recibir-qty').value) * upp; // en unidades
-        const pagado = parseFloat(fila.querySelector('.recibir-pagado').value);
+        const pagado = parseFloat(fila.querySelector('.recibir-pagado').value) * tasaR; // en pesos
         const antes = parseFloat(fila.dataset.costoInventario) || 0;
         const el = fila.querySelector('.recibir-costo');
         if (!(qty > 0) || isNaN(pagado)) { el.innerHTML = '<span class="text-muted">No llegó: no se suma ni se paga.</span>'; return; }
@@ -2994,8 +3166,15 @@ window.recibirOrdenCompra = async function(id) {
           : `Costo c/u: <span class="text-muted">$${fmt(antes)}</span> → <strong style="color:${dif > 0 ? 'var(--danger)' : 'var(--success)'};">$${fmt(nuevo)}</strong> <span style="color:${dif > 0 ? 'var(--danger)' : 'var(--success)'};">(${dif > 0 ? '+' : '-'}$${fmt(Math.abs(dif))})</span>`);
       });
       const t = document.getElementById('recibir-total');
-      if (t) t.innerHTML = `<span>Total a descontar</span><span style="color:var(--success);">$${fmt(total)}</span>`;
+      if (t) t.innerHTML = `<span>Total de la mercancía</span><span style="color:var(--success);">${monP !== 'COP' && tasaR > 0 ? fmtMon(total / tasaR, monP) + ' = ' : ''}$${fmt(total)}</span>`;
+      window._ocTotalCop = total;
+      pintarPagosOC();
     };
+    // Pago inicial: la cuenta de la orden por el total (si la orden era "varias cuentas", una fila vacía)
+    window._ocPagoAuto = true;
+    document.getElementById('oc-pagos-filas').innerHTML = '';
+    agregarPagoOC(ord.metodo_pago === 'Mixto' ? 'Efectivo COP' : ord.metodo_pago);
+    document.getElementById('recibir-tasa')?.addEventListener('input', pintarCostos);
     document.querySelectorAll('.recibir-fila').forEach(fila => {
       const inpQty = fila.querySelector('.recibir-qty');
       const inpPagado = fila.querySelector('.recibir-pagado');

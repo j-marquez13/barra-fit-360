@@ -4618,3 +4618,16 @@ img.brand-logo { display: block; }
 /* Costo del batido siempre a la vista mientras se escoge */
 .bati-costo-box { position: sticky; bottom: 0; z-index: 2; background-color: var(--bg-card, #fff) !important;
   box-shadow: 0 -6px 14px rgba(16,42,52,0.10); }
+
+/* Orden de compra: pagos con varias cuentas */
+.oc-pagos { margin-top: 14px; padding: 12px; border: 1px solid var(--border-glass); border-radius: 10px; background: var(--bg-sunken); }
+.oc-pagos-tit { font-weight: 700; margin-bottom: 8px; }
+.oc-pagos-tit small { font-weight: normal; color: var(--color-muted); }
+.oc-pago-fila { display: grid; grid-template-columns: 1.4fr 1fr 1fr 32px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.oc-pago-fila select, .oc-pago-fila input { width: 100%; min-width: 0; }
+.oc-pago-eq { font-size: 0.8rem; }
+.oc-pago-quitar { border: 1px solid var(--border-glass); background: var(--bg-card); border-radius: 6px; cursor: pointer; height: 32px; color: var(--danger); }
+.oc-pagos-estado { margin-top: 8px; font-weight: 700; font-size: 0.9rem; }
+.oc-pagos-estado.ok { color: var(--success); }
+.oc-pagos-estado.mal { color: var(--danger); }
+@media (max-width: 600px) { .oc-pago-fila { grid-template-columns: 1fr 1fr 32px; } .oc-pago-eq { grid-column: 1 / -1; } }

@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=57">
+  <link rel="stylesheet" href="index.css?v=58">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json?v=2">
   <meta name="theme-color" content="#0b0d0e">
@@ -648,19 +648,20 @@
                   <option value="Pago Móvil">Pago Móvil (VES)</option>
                   <option value="Binance">Binance (USD)</option>
                   <option value="Efectivo USD">Efectivo USD</option>
+                  <option value="Mixto">Varias cuentas / monedas (se define al recibir)</option>
                 </select>
               </div>
               <div class="form-group">
-                <label for="orden-moneda">Moneda</label>
-                <select id="orden-moneda">
-                  <option value="COP">COP</option>
-                  <option value="USD">USD</option>
-                  <option value="VES">VES</option>
+                <label for="oc-moneda-precios">Precios del proveedor en</label>
+                <select id="oc-moneda-precios" onchange="cambiarMonedaPreciosOC()">
+                  <option value="COP">Pesos (COP)</option>
+                  <option value="USD">Dólares (USD)</option>
+                  <option value="VES">Bolívares (VES)</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="orden-tasa">Tasa de Cambio</label>
-                <input type="number" id="orden-tasa" value="1" step="any" min="0.000001">
+              <div class="form-group" id="oc-tasa-grupo" style="display:none;">
+                <label for="oc-tasa-precios">Tasa: pesos por 1 <span id="oc-tasa-mon">USD</span></label>
+                <input type="number" id="oc-tasa-precios" step="any" min="0.000001" oninput="updateOrdenTotal()">
               </div>
               <div class="form-group oc-campo-completo">
                 <label for="orden-notas">Notas para el proveedor <span class="text-muted" style="font-weight:normal;">(opcional)</span></label>
@@ -684,7 +685,7 @@
                     <th>Stock Fijo</th>
                     <th>Sugerido</th>
                     <th>A Comprar</th>
-                    <th>Costo Unit.</th>
+                    <th id="oc-th-precio">Precio Unit. (COP)</th>
                     <th style="text-align:right;">Subtotal</th>
                   </tr>
                 </thead>
@@ -704,6 +705,7 @@
               <div style="text-align:right;">
                 <div class="oc-resumen-label">Total de la Orden</div>
                 <div id="val-total-orden" class="oc-resumen-total">$0</div>
+                <div id="val-total-orden-cop" class="text-muted" style="font-size:0.8rem;"></div>
               </div>
               <button class="action-btn" id="btn-confirmar-orden" onclick="confirmarOrdenCompra()" style="background:linear-gradient(135deg, var(--success), #64b4c4);">
                 <i data-lucide="check"></i> Confirmar Compra
@@ -2718,7 +2720,7 @@
     </div>
   </div>
 
-  <script src="app3.js?v=100"></script>
+  <script src="app3.js?v=101"></script>
   <script src="whatsapp.js?v=7"></script>
   <script src="excel.js?v=1"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->
