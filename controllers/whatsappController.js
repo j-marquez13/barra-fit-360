@@ -204,21 +204,33 @@ async function persistSession(data) {
   }
 }
 
+// Solo pregunta si hay una cuenta vinculada (creds.me.id): NO descarga la sesión completa
+// (cientos de KB de claves), que es lo que más consumía la transferencia de Neon.
 async function hasStoredSession() {
   try {
-    const rows = await db.query('SELECT session_data FROM whatsapp_sessions WHERE session_name = $1', [SESSION_NAME]);
-    if (!rows.length) return false;
-    const data = revive(rows[0].session_data);
-    return !!(data && data.creds && data.creds.me && data.creds.me.id);
+    const sql = db.isPostgres()
+      ? "SELECT session_data->'creds'->'me'->>'id' AS me_id FROM whatsapp_sessions WHERE session_name = $1"
+      : "SELECT json_extract(session_data, '$.creds.me.id') AS me_id FROM whatsapp_sessions WHERE session_name = $1";
+    const rows = await db.query(sql, [SESSION_NAME]);
+    return !!(rows.length && rows[0].me_id);
   } catch (e) {
     return false;
   }
 }
 
+// Sesión vinculada que este servidor ya tiene en memoria. Al reconectar se reusa en vez de
+// volver a descargarla de Neon: este mismo proceso es quien la guarda, así que la memoria
+// está al día. Se descarta si otra instancia tomó la sesión, si se cerró la sesión o se
+// desvinculó WhatsApp; en ese caso se vuelve a leer de la base.
+let authEnMemoria = null;
+
 async function useNeonAuthState() {
-  const stored = await loadSessionData();
-  let creds = (stored && stored.creds && stored.creds.me && stored.creds.me.id) ? stored.creds : initAuthCreds();
+  const vinculada = (s) => !!(s && s.creds && s.creds.me && s.creds.me.id);
+  const stored = vinculada(authEnMemoria) ? authEnMemoria : await loadSessionData();
+  let creds = vinculada(stored) ? stored.creds : initAuthCreds();
   const keys = (stored && stored.keys) ? stored.keys : {};
+  const estado = { creds, keys };
+  authEnMemoria = estado;
 
   // Las escrituras se encadenan para que nunca se pisen ni lleguen en desorden:
   // si las claves de cifrado guardadas quedan atrasadas, los clientes reciben
@@ -245,6 +257,7 @@ async function useNeonAuthState() {
   // Descarta lo pendiente sin guardarlo (las claves de esta instancia quedaron atrasadas)
   const desactivar = () => {
     activo = false;
+    if (authEnMemoria === estado) authEnMemoria = null; // claves atrasadas o sesión borrada
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   };
 
@@ -288,13 +301,24 @@ async function useNeonAuthState() {
 // ============================================
 // CONEXIÓN / RECONEXIÓN
 // ============================================
-function scheduleReconnect(delayMs) {
+// Espera creciente entre reintentos fallidos: 5 s, 10 s, 20 s, 40 s… hasta 5 minutos.
+// Cada intento vuelve a abrir la conexión; así una caída larga no la repite sin parar.
+// Se reinicia al conectar o cuando alguien pulsa "conectar".
+let intentosFallidos = 0;
+function esperaReintento() {
+  return Math.min(5000 * 2 ** Math.min(intentosFallidos, 6), 5 * 60 * 1000);
+}
+
+function scheduleReconnect() {
   if (reconnectTimer) clearTimeout(reconnectTimer);
+  const espera = esperaReintento();
+  intentosFallidos++;
   reconnectTimer = setTimeout(async () => {
     reconnectTimer = null;
     try { await startSocket(); }
-    catch (e) { logger.error('Error reconectando WA:', e.message); scheduleReconnect(15000); }
-  }, delayMs);
+    catch (e) { logger.error('Error reconectando WA:', e.message); scheduleReconnect(); }
+  }, espera);
+  return espera;
 }
 
 async function startSocket() {
@@ -359,6 +383,7 @@ async function startSocket() {
       currentQR = null;
       currentQRDataURL = null;
       connectedAt = new Date();
+      intentosFallidos = 0;
       const rawId = thisSocket.user?.id || '';
       waInfo.telefono = rawId.split(':')[0].replace('@s.whatsapp.net', '') || null;
       waInfo.nombre = thisSocket.user?.name || thisSocket.user?.verifiedName || waInfo.telefono || null;
@@ -377,6 +402,7 @@ async function startSocket() {
 
       if (wasLoggedOut) {
         logger.warn('⚠️ WhatsApp deslogueado (sesión invalidada). Se requiere escanear QR de nuevo.');
+        desactivarAuthActual(); // la sesión ya no sirve: ni guardarla ni reusarla
         try { await db.execute('DELETE FROM whatsapp_sessions WHERE session_name = $1', [SESSION_NAME]); } catch (e) {}
         return;
       }
@@ -390,16 +416,18 @@ async function startSocket() {
         return;
       }
 
-      logger.warn('WhatsApp desconectado (code=' + code + '). Reintentando en 5s...');
-      scheduleReconnect(5000);
+      const espera = scheduleReconnect();
+      logger.warn('WhatsApp desconectado (code=' + code + '). Reintentando en ' + Math.round(espera / 1000) + 's...');
     }
   });
 }
 
 function startWatchdog() {
   setInterval(async () => {
-    if (status === 'conectando' && connectStartedAt && (Date.now() - connectStartedAt) > 90000) {
-      logger.warn('⏱️ Conexión de WhatsApp atascada (>90s). Reiniciando...');
+    // Atascada: más de 90 s conectando (o más que la espera de reintento, si es mayor)
+    if (status === 'conectando' && connectStartedAt && (Date.now() - connectStartedAt) > Math.max(90000, esperaReintento())) {
+      logger.warn('⏱️ Conexión de WhatsApp atascada. Reiniciando...');
+      intentosFallidos++;
       try { await startSocket(); } catch (e) { logger.error('Error en watchdog:', e.message); }
     }
   }, 15000);
@@ -596,6 +624,7 @@ export async function getEstado(req, res) {
 
 export async function conectar(req, res) {
   try {
+    intentosFallidos = 0; // conexión pedida a mano: sin esperas acumuladas
     if (status === 'conectado') {
       return res.json(await getEstadoPayload());
     }
@@ -1020,7 +1049,15 @@ export function notificarConteoNevera(conteo) {
 }
 
 const NOMBRES_MES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const nombreMes = (mes) => { const [a, m] = String(mes).split('-').map(Number); return `${NOMBRES_MES[m - 1] || ''} ${a}`; };
+// Periodo del inventario: "la semana del 7 al 13 dic 2026" (AAAA-MM-DD del lunes) o "Diciembre 2026" (AAAA-MM, cierres viejos)
+const nombreMes = (periodo) => {
+  const p = String(periodo);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p)) { const [a, m] = p.split('-').map(Number); return `${NOMBRES_MES[m - 1] || ''} ${a}`; }
+  const ini = new Date(`${p}T12:00:00Z`);
+  const fin = new Date(ini.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const dia = (d) => `${d.getUTCDate()} ${NOMBRES_MES[d.getUTCMonth()].slice(0, 3).toLowerCase()}`;
+  return `la semana del ${ini.getUTCMonth() === fin.getUTCMonth() ? ini.getUTCDate() : dia(ini)} al ${dia(fin)} ${fin.getUTCFullYear()}`;
+};
 const fmtCant = (n) => Number(n || 0).toLocaleString('es-VE', { maximumFractionDigits: 2 });
 const MAX_LINEAS_INVENTARIO = 25;
 
@@ -1046,15 +1083,15 @@ Diferencia neta: ${neta < 0 ? '-' : '+'}$${fmtPesos(Math.abs(neta))} (${pct.toLo
   });
   m += `\n\n⚠️ *Diferencias:*\n${lineas.join('\n')}`;
   if (conDif.length > MAX_LINEAS_INVENTARIO) m += `\n  …y ${conDif.length - MAX_LINEAS_INVENTARIO} más`;
-  return m + `\n\nDetalle completo en Cierres → Inventario Mensual.`;
+  return m + `\n\nDetalle completo en Cierres → Inventario Semanal.`;
 }
 
-// Inventario mensual cerrado: totales y las diferencias producto por producto
+// Inventario semanal cerrado: totales y las diferencias producto por producto
 export function notificarInventarioMensual(inv) {
-  enviarAvisoAdmin(buildMensajeInventarioMensual(inv), 'aviso_inventario', 'inventario mensual');
+  enviarAvisoAdmin(buildMensajeInventarioMensual(inv), 'aviso_inventario', 'inventario semanal');
 }
 
-// Alguien reabrió el inventario del mes para volver a contarlo (con la clave del admin)
+// Alguien reabrió el inventario de la semana para volver a contarlo (con la clave del admin)
 export function notificarReaperturaInventario({ mes, reabierto_por, autorizado_por, anterior }) {
   const mensaje = `🔁 *Inventario de ${nombreMes(mes)} reabierto* para volver a contarlo — Fit 360
 

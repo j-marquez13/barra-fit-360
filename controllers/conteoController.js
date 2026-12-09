@@ -6,8 +6,10 @@ import { validarPasswordAdmin, firmarAutorizacion, verificarAutorizacion } from 
 /**
  * Conteos físicos de inventario. Son DOS registros separados:
  *  1. Conteo de Nevera: lo hace el cajero en CADA cierre de caja (tablas conteos_nevera*).
- *  2. Cierre de inventario mensual: conteo de todo el inventario a fin de mes
+ *  2. Cierre de inventario SEMANAL: conteo de todo el inventario cada semana
  *     (tablas cierres_inventario*), que se cruza con el Cierre Mensual.
+ *     La semana se identifica por la fecha de su LUNES (AAAA-MM-DD), guardada en la
+ *     columna `mes` (antes era mensual: los cierres viejos tienen AAAA-MM y se siguen viendo).
  * En ambos el conteo es "a ciegas": quien cuenta no ve cuánto dice el sistema hasta enviar.
  * Las diferencias NO tocan el stock solas: el administrador decide "Ajustar" o "Ignorar".
  */
@@ -273,6 +275,16 @@ export async function decidirItemNevera(req, res) {
 // ADMIN: cierre de inventario mensual (todo el inventario)
 // ============================================
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
+const FECHA_VALIDA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const ERROR_PERIODO = 'Semana inválida: debe ser la fecha del lunes (AAAA-MM-DD).';
+
+// Periodo de un cierre de inventario: una semana (fecha de su lunes) o un mes (cierres viejos)
+export function periodoInventarioValido(p) {
+  if (MES_VALIDO.test(p || '')) return true;
+  if (!FECHA_VALIDA.test(p || '')) return false;
+  const d = new Date(`${p}T12:00:00Z`);
+  return !isNaN(d) && d.toISOString().slice(0, 10) === p && d.getUTCDay() === 1;
+}
 
 async function seccionesInsumos(q = db.query) {
   const nevera = new Set((await insumosNevera(q)).map(i => Number(i.id)));
@@ -302,14 +314,14 @@ function filaCierreInventario(c) {
   };
 }
 
-// GET /api/admin/inventario-mensual?mes=YYYY-MM
+// GET /api/admin/inventario-mensual?mes=AAAA-MM-DD (lunes de la semana; AAAA-MM para cierres viejos)
 export async function getInventarioMensual(req, res) {
   const mes = req.query.mes;
-  if (!MES_VALIDO.test(mes || '')) return res.status(400).json({ error: 'Mes inválido (formato AAAA-MM).' });
+  if (!periodoInventarioValido(mes)) return res.status(400).json({ error: ERROR_PERIODO });
   try {
     const cierre = (await db.query('SELECT * FROM cierres_inventario WHERE mes = $1', [mes]))[0] || null;
     if (cierre && cierre.estado === 'cerrado' && req.autorizadoPor) {
-      // Cajero: el mes ya se cerró; la comparación con el sistema la revisa el administrador
+      // Cajero: la semana ya se cerró; la comparación con el sistema la revisa el administrador
       const c = filaCierreInventario(cierre);
       return res.json({ mes, cierre: { id: c.id, mes, estado: c.estado, usuario_nombre: c.usuario_nombre, cerrado_en: c.cerrado_en, autorizado_por: c.autorizado_por }, items: [] });
     }
@@ -343,16 +355,16 @@ export async function getInventarioMensual(req, res) {
   }
 }
 
-// POST /api/admin/inventario-mensual  { mes, conteos: [{insumo_id, contado|null}], cerrar: bool }
-// Guarda el avance (borrador) o cierra el mes: al cerrar se compara con el sistema.
+// POST /api/admin/inventario-mensual  { mes (lunes de la semana), conteos: [{insumo_id, contado|null}], cerrar: bool }
+// Guarda el avance (borrador) o cierra la semana: al cerrar se compara con el sistema.
 export async function guardarInventarioMensual(req, res) {
   const { mes, conteos, cerrar } = req.body || {};
-  if (!MES_VALIDO.test(mes || '')) return res.status(400).json({ error: 'Mes inválido (formato AAAA-MM).' });
+  if (!periodoInventarioValido(mes)) return res.status(400).json({ error: ERROR_PERIODO });
   if (!Array.isArray(conteos)) return res.status(400).json({ error: 'Falta el conteo.' });
   try {
     const resultado = await db.transaction(async (tx) => {
       let cierre = (await tx.query('SELECT * FROM cierres_inventario WHERE mes = $1', [mes]))[0];
-      if (cierre && cierre.estado === 'cerrado') throw err(409, 'El inventario de este mes ya está cerrado.', { cerrado: true });
+      if (cierre && cierre.estado === 'cerrado') throw err(409, 'Este inventario ya está cerrado.', { cerrado: true });
       if (!cierre) {
         const ins = await tx.execute(
           `INSERT INTO cierres_inventario (mes, estado, usuario_id, usuario_nombre, creado_en) VALUES ($1, 'borrador', $2, $3, $4)${isPostgres() ? ' RETURNING id' : ''}`,
@@ -396,7 +408,7 @@ export async function guardarInventarioMensual(req, res) {
       }
 
       if (cerrar) {
-        if (contados === 0) throw err(400, 'No hay nada contado: cuenta al menos un producto para cerrar el mes.');
+        if (contados === 0) throw err(400, 'No hay nada contado: cuenta al menos un producto para cerrar el inventario.');
         await tx.execute(
           `UPDATE cierres_inventario SET estado = 'cerrado', cerrado_en = $1, usuario_id = $2, usuario_nombre = $3,
              valor_sistema = $4, valor_contado = $5, faltante_cop = $6, sobrante_cop = $7, items_contados = $8, items_con_diferencia = $9,
@@ -425,12 +437,12 @@ export async function ajustarInventarioMensual(req, res) {
     await db.transaction(async (tx) => {
       const c = (await tx.query('SELECT * FROM cierres_inventario WHERE id = $1', [req.params.id]))[0];
       if (!c) throw err(404, 'Cierre de inventario no encontrado.');
-      if (c.estado !== 'cerrado') throw err(400, 'Primero hay que cerrar el inventario del mes.');
+      if (c.estado !== 'cerrado') throw err(400, 'Primero hay que cerrar el inventario.');
       if (Number(c.ajustado)) throw err(409, 'Este inventario ya se ajustó.');
       const items = await tx.query('SELECT * FROM cierres_inventario_items WHERE cierre_id = $1', [c.id]);
       for (const it of items) {
         const dif = parseFloat(it.diferencia) || 0;
-        if (Math.abs(dif) > TOLERANCIA) await aplicarDiferencia(tx, it.insumo_id, dif, `Faltante cierre de inventario ${c.mes}`, descontar);
+        if (Math.abs(dif) > TOLERANCIA) await aplicarDiferencia(tx, it.insumo_id, dif, `Faltante cierre de inventario ${c.mes.length > 7 ? 'semana del ' + c.mes : c.mes}`, descontar);
       }
       await tx.execute('UPDATE cierres_inventario SET ajustado = 1, ajuste_sin_descontar = $1, ajustado_por = $2, ajustado_en = $3 WHERE id = $4',
         [descontar ? 0 : 1, req.usuario?.nombre || null, localNow(), c.id]);
@@ -441,15 +453,21 @@ export async function ajustarInventarioMensual(req, res) {
   }
 }
 
-// GET /api/reportes/inventario-mes?mes=YYYY-MM — Para el Cierre Mensual: conteo del mes vs sistema
+// GET /api/reportes/inventario-mes?mes=YYYY-MM — Para el Cierre Mensual: inventario físico vs sistema
 // y los faltantes de nevera de los cierres de caja de ese mes, por cajero.
+// El inventario es semanal: una semana cuenta en el mes de su lunes. `inventario` es el ÚLTIMO
+// conteo cerrado del mes (el más reciente es el que dice cómo quedó el inventario) y `semanas`
+// trae todos los cerrados del mes. No se suman entre sí: un faltante que no se ajustó vuelve
+// a aparecer en el conteo de la semana siguiente.
 export async function reporteInventarioMes(req, res) {
   const mes = req.query.mes;
   if (!MES_VALIDO.test(mes || '')) return res.status(400).json({ error: 'Mes inválido (formato AAAA-MM).' });
   try {
     const [a, m] = mes.split('-').map(Number);
     const siguiente = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
-    const cierre = (await db.query("SELECT * FROM cierres_inventario WHERE mes = $1 AND estado = 'cerrado'", [mes]))[0] || null;
+    // AAAA-MM (cierre mensual viejo) queda antes que AAAA-MM-DD: el último es la semana más reciente
+    const cerrados = await db.query("SELECT * FROM cierres_inventario WHERE (mes = $1 OR mes LIKE $2) AND estado = 'cerrado' ORDER BY mes", [mes, `${mes}-%`]);
+    const cierre = cerrados[cerrados.length - 1] || null;
     let topFaltantes = [];
     if (cierre) {
       topFaltantes = (await db.query('SELECT nombre, unidad, diferencia, costo_unitario FROM cierres_inventario_items WHERE cierre_id = $1 AND diferencia < 0', [cierre.id]))
@@ -480,6 +498,7 @@ export async function reporteInventarioMes(req, res) {
     return res.json({
       mes,
       inventario: filaCierreInventario(cierre),
+      semanas: cerrados.map(filaCierreInventario),
       top_faltantes: topFaltantes,
       nevera: {
         conteos: conteos.length,
@@ -545,16 +564,16 @@ async function historialReaperturas(mes) {
   });
 }
 
-// POST /api/inventario-mensual/reabrir  { mes, admin_password }
+// POST /api/inventario-mensual/reabrir  { mes (lunes de la semana), admin_password }
 export async function reabrirInventarioMensual(req, res) {
   const { mes, admin_password } = req.body || {};
-  if (!MES_VALIDO.test(mes || '')) return res.status(400).json({ error: 'Mes inválido (formato AAAA-MM).' });
+  if (!periodoInventarioValido(mes)) return res.status(400).json({ error: ERROR_PERIODO });
   try {
     const r = await validarPasswordAdmin(req, admin_password);
     if (!r.ok) return res.status(r.status).json({ error: r.error });
     const anterior = await db.transaction(async (tx) => {
       const c = (await tx.query('SELECT * FROM cierres_inventario WHERE mes = $1', [mes]))[0];
-      if (!c) throw err(404, 'No hay inventario de ese mes.');
+      if (!c) throw err(404, 'No hay inventario de esa semana.');
       if (c.estado !== 'cerrado') throw err(400, 'Este inventario no está cerrado: se puede seguir contando.');
       const items = await tx.query('SELECT nombre, unidad, seccion, contado, esperado, diferencia, costo_unitario FROM cierres_inventario_items WHERE cierre_id = $1', [c.id]);
       const copia = {

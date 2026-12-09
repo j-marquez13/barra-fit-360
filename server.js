@@ -15,6 +15,7 @@ import { getSaldos, transferirFondos, getResumen, getMovimientos, registrarAjust
 import { getBolsillos, getConfigBolsillos, guardarConfigBolsillosHttp, moverEntreBolsillos } from './controllers/bolsillosController.js';
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
+import { listarProveedores, crearProveedor, actualizarProveedor, borrarProveedor } from './controllers/proveedoresController.js';
 import { initializeDatabase } from './initDb.js';
 import * as db from './db.js';
 import { signToken, verifyToken, requireAuth, requireAdmin, requirePermiso, revokeToken, getTokenFromRequest, esAdmin, validarPasswordAdmin, usuarioActivo, parsePermisos } from './auth.js';
@@ -169,6 +170,10 @@ app.get('/api/inventario/ordenes-compra', inventario, listarOrdenesCompra);
 app.get('/api/inventario/ordenes-compra/:id', inventario, getOrdenCompraDetalle);
 app.post('/api/inventario/ordenes-compra/:id/recibir', inventario, recibirOrdenCompra);
 app.delete('/api/inventario/ordenes-compra/:id', inventario, borrarOrdenCompra);
+app.get('/api/inventario/proveedores', inventario, listarProveedores);
+app.post('/api/inventario/proveedores', inventario, crearProveedor);
+app.put('/api/inventario/proveedores/:id', inventario, actualizarProveedor);
+app.delete('/api/inventario/proveedores/:id', inventario, borrarProveedor);
 // ============================================
 // RUTAS DE VENTAS (POS)
 // ============================================

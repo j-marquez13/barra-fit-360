@@ -1,6 +1,6 @@
 /* ==========================================
    Barra Fit 360 - POS Design System
-   Theme: Sleek Dark / Glassmorphism / Neon Accent
+   Theme: Claro con los colores del logo (turquesa + negro)
    ========================================== */
 
 /* 1. VARIABLES Y DISEÑO CORE */
@@ -8,31 +8,33 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-title: 'Outfit', sans-serif;
 
-  /* Colores del Sistema (Sleek Premium Dark) */
-  --bg-app: #09090b;
-  --bg-sidebar: #121214;
-  --bg-card: rgba(24, 24, 27, 0.6);
-  --bg-card-hover: rgba(39, 39, 42, 0.85);
-  --bg-surface: #18181b;
-  
-  --border-glass: rgba(255, 255, 255, 0.08);
-  --border-focus: rgba(99, 102, 241, 0.6);
-  
-  --color-text: #f4f4f5;
-  --color-muted: #a1a1aa;
-  
-  /* Neones y Estados */
-  --primary: #6366f1; /* Indigo */
-  --primary-glow: rgba(99, 102, 241, 0.3);
-  --cyan-neon: #38bdf8; /* Sky Blue */
-  --cyan-glow: rgba(56, 189, 248, 0.25);
-  
-  --success: #22c55e;
-  --success-glow: rgba(34, 197, 94, 0.2);
-  --warning: #f59e0b;
-  --warning-glow: rgba(245, 158, 11, 0.2);
-  --danger: #ef4444;
-  --danger-glow: rgba(239, 68, 68, 0.2);
+  /* Colores del Sistema — tema claro con los colores del logo (turquesa + negro) */
+  --bg-app: #eef4f6;
+  --bg-sidebar: #0b0d0e;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f3f9fb;
+  --bg-surface: #ffffff;
+  --bg-sunken: #f4f8f9;
+
+  --border-glass: rgba(16, 42, 52, 0.13);
+  --border-focus: rgba(29, 130, 153, 0.55);
+
+  --color-text: #15191c;
+  --color-muted: #5e6b73;
+
+  /* Acentos y estados */
+  --primary: #1d8299;
+  --primary-glow: rgba(29, 130, 153, 0.22);
+  --cyan-neon: #1d8299;
+  --cyan-glow: rgba(100, 180, 196, 0.25);
+  --brand-teal: #64b4c4;
+
+  --success: #15803d;
+  --success-glow: rgba(21, 128, 61, 0.15);
+  --warning: #c2410c;
+  --warning-glow: rgba(194, 65, 12, 0.15);
+  --danger: #dc2626;
+  --danger-glow: rgba(220, 38, 38, 0.15);
 
   --sidebar-width: 220px;
   --sidebar-collapsed: 64px;
@@ -77,7 +79,7 @@ input, button, textarea, select {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(16, 42, 52, 0.1);
   border-radius: 3px;
 }
 
@@ -87,7 +89,7 @@ input, button, textarea, select {
   height: 100vh;
   height: 100dvh;
   width: 100vw;
-  background: radial-gradient(circle at top right, rgba(24, 24, 27, 1) 0%, rgba(9, 9, 11, 1) 100%);
+  background: var(--bg-app);
 }
 
 /* ============================================ */
@@ -174,14 +176,14 @@ input, button, textarea, select {
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 42, 52, 0.04);
   color: var(--color-text);
 }
 
 .nav-item.active {
-  background: linear-gradient(135deg, rgba(127, 0, 255, 0.2), rgba(0, 242, 254, 0.08));
+  background: linear-gradient(135deg, rgba(29, 130, 153, 0.2), rgba(100, 180, 196, 0.08));
   color: var(--cyan-neon);
-  border: 1px solid rgba(0, 242, 254, 0.15);
+  border: 1px solid rgba(100, 180, 196, 0.15);
   font-weight: 600;
 }
 
@@ -209,12 +211,12 @@ input, button, textarea, select {
 }
 
 .sidebar-status.online {
-  background: rgba(0, 230, 118, 0.08);
+  background: rgba(21, 128, 61, 0.08);
   color: var(--success);
 }
 
 .sidebar-status.offline {
-  background: rgba(255, 179, 0, 0.08);
+  background: rgba(194, 65, 12, 0.08);
   color: var(--warning);
 }
 
@@ -244,7 +246,7 @@ input, button, textarea, select {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border-glass);
-  background: rgba(9, 13, 22, 0.7);
+  background: rgba(255, 255, 255, 0.85);
   backdrop-filter: blur(12px);
   z-index: 10;
   flex-shrink: 0;
@@ -271,7 +273,7 @@ input, button, textarea, select {
 }
 
 .sidebar-toggle:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 42, 52, 0.04);
 }
 
 .view-title {
@@ -313,17 +315,17 @@ input, button, textarea, select {
 }
 
 .badge-online {
-  background: rgba(0, 230, 118, 0.1);
-  border-color: rgba(0, 230, 118, 0.3);
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.3);
   color: var(--success);
-  box-shadow: 0 0 10px rgba(0, 230, 118, 0.15);
+  box-shadow: 0 0 10px rgba(21, 128, 61, 0.15);
 }
 
 .badge-offline {
-  background: rgba(255, 179, 0, 0.1);
-  border-color: rgba(255, 179, 0, 0.3);
+  background: rgba(194, 65, 12, 0.1);
+  border-color: rgba(194, 65, 12, 0.3);
   color: var(--warning);
-  box-shadow: 0 0 10px rgba(255, 179, 0, 0.15);
+  box-shadow: 0 0 10px rgba(194, 65, 12, 0.15);
 }
 
 .badge i {
@@ -395,12 +397,12 @@ input, button, textarea, select {
 }
 
 .category-tab:hover {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(16, 42, 52, 0.05);
+  border-color: rgba(16, 42, 52, 0.15);
 }
 
 .category-tab.active {
-  background: linear-gradient(135deg, var(--primary), rgba(127, 0, 255, 0.6));
+  background: linear-gradient(135deg, var(--primary), rgba(29, 130, 153, 0.6));
   border-color: var(--primary);
   box-shadow: 0 4px 15px var(--primary-glow);
   color: white;
@@ -422,7 +424,7 @@ input, button, textarea, select {
   width: 100%;
   padding: 10px 14px 10px 40px;
   border-radius: 10px;
-  background: rgba(15, 22, 38, 0.5);
+  background: var(--bg-surface);
   border: 1px solid var(--border-glass);
   outline: none;
   font-size: 0.85rem;
@@ -432,7 +434,7 @@ input, button, textarea, select {
 .search-bar input:focus {
   border-color: var(--cyan-neon);
   box-shadow: 0 0 12px var(--cyan-glow);
-  background: rgba(15, 22, 38, 0.8);
+  background: var(--bg-surface);
 }
 
 .search-icon {
@@ -488,7 +490,7 @@ input, button, textarea, select {
 .product-card:hover {
   transform: translateY(-3px);
   background: var(--bg-card-hover);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 8px 20px rgba(16, 42, 52, 0.14);
 }
 
 .product-card:hover::before {
@@ -525,18 +527,18 @@ input, button, textarea, select {
 }
 
 .stock-good {
-  background: rgba(0, 230, 118, 0.12);
-  color: #00e676;
+  background: rgba(21, 128, 61, 0.12);
+  color: #15803d;
 }
 
 .stock-low {
-  background: rgba(255, 179, 0, 0.12);
-  color: #ffb300;
+  background: rgba(194, 65, 12, 0.12);
+  color: #c2410c;
 }
 
 .stock-out {
-  background: rgba(255, 23, 68, 0.12);
-  color: #ff1744;
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
 }
 
 .card-footer {
@@ -560,7 +562,7 @@ input, button, textarea, select {
 .price-val {
   font-size: 1.1rem;
   font-weight: 700;
-  color: white;
+  color: var(--color-text);
   font-family: var(--font-title);
 }
 
@@ -575,7 +577,7 @@ input, button, textarea, select {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(16, 42, 52, 0.05);
   border: 1px solid var(--border-glass);
   display: flex;
   align-items: center;
@@ -592,7 +594,7 @@ input, button, textarea, select {
 .add-btn i {
   width: 14px;
   height: 14px;
-  color: white;
+  color: var(--primary);
 }
 
 /* Card deshabilitada */
@@ -637,7 +639,7 @@ input, button, textarea, select {
 
 .items-count {
   font-size: 0.7rem;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(16, 42, 52, 0.06);
   padding: 3px 8px;
   border-radius: 10px;
   color: var(--color-muted);
@@ -669,7 +671,7 @@ input, button, textarea, select {
 .empty-icon {
   width: 40px;
   height: 40px;
-  color: rgba(255, 255, 255, 0.05);
+  color: rgba(16, 42, 52, 0.05);
 }
 
 .empty-cart-state p {
@@ -691,7 +693,7 @@ input, button, textarea, select {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(16, 42, 52, 0.02);
   border: 1px solid var(--border-glass);
 }
 
@@ -719,7 +721,7 @@ input, button, textarea, select {
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-sunken);
   padding: 3px;
   border-radius: 7px;
   border: 1px solid var(--border-glass);
@@ -739,7 +741,7 @@ input, button, textarea, select {
 }
 
 .qty-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(16, 42, 52, 0.08);
 }
 
 .qty-btn i {
@@ -787,7 +789,7 @@ input, button, textarea, select {
 .cart-footer {
   padding: 16px;
   border-top: 1px solid var(--border-glass);
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--bg-sunken);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -802,7 +804,7 @@ input, button, textarea, select {
 
 .total-line {
   font-size: 0.95rem;
-  color: white;
+  color: var(--color-text);
 }
 
 .total-line span:last-child {
@@ -816,8 +818,8 @@ input, button, textarea, select {
   width: 100%;
   padding: 12px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--primary), rgba(127, 0, 255, 0.6));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, var(--primary), rgba(29, 130, 153, 0.6));
+  border: 1px solid rgba(16, 42, 52, 0.1);
   font-size: 0.9rem;
   font-weight: 700;
   white-space: normal;
@@ -854,7 +856,7 @@ input, button, textarea, select {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 13, 0.85);
+  background: rgba(16, 42, 52, 0.45);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
@@ -875,9 +877,9 @@ input, button, textarea, select {
   max-width: 95vw;
   max-height: 90vh;
   border-radius: 18px;
-  background: #0d1322;
+  background: var(--bg-surface);
   border: 1px solid var(--border-glass);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 50px rgba(16, 42, 52, 0.14);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -925,8 +927,8 @@ input, button, textarea, select {
 }
 
 .close-modal-btn:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: white;
+  background: rgba(16, 42, 52, 0.05);
+  color: var(--color-text);
 }
 
 .modal-body {
@@ -976,7 +978,7 @@ input, button, textarea, select {
 
 /* Tarjetas de sección del modal */
 .section-card {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(16, 42, 52, 0.02);
   border: 1px solid var(--border-glass);
   border-radius: 14px;
   padding: 14px;
@@ -1005,7 +1007,7 @@ input, button, textarea, select {
 }
 
 .form-group input, .form-group textarea, .form-group select {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
   border-radius: 8px;
   padding: 9px 11px;
@@ -1065,14 +1067,14 @@ input, button, textarea, select {
   gap: 18px;
   padding: 22px 18px 18px 18px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.2);
+  background: rgba(16, 42, 52, 0.02);
+  border: 1px solid rgba(16, 42, 52, 0.05);
+  box-shadow: inset 0 2px 10px rgba(16, 42, 52, 0.14);
   transition: all 0.3s ease;
 }
 
 .payment-input-group:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 42, 52, 0.04);
   transform: translateY(-2px);
 }
 
@@ -1119,15 +1121,15 @@ input, button, textarea, select {
 /* Panel Resumen del Modal */
 .summary-card {
   height: 100%;
-  background: linear-gradient(145deg, rgba(20, 20, 20, 0.8), rgba(10, 10, 10, 0.95));
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--bg-surface);
+  border: 1px solid rgba(16, 42, 52, 0.05);
   border-radius: 16px;
   padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 10px 40px rgba(16, 42, 52, 0.14);
   position: relative;
   overflow: hidden;
 }
@@ -1142,7 +1144,7 @@ input, button, textarea, select {
 .summary-card h3 {
   font-size: 1.1rem;
   font-weight: 700;
-  color: white;
+  color: var(--color-text);
   margin-bottom: 5px;
   display: flex;
   align-items: center;
@@ -1171,7 +1173,7 @@ input, button, textarea, select {
 .highlight-val {
   font-size: 1.2rem;
   font-weight: 800;
-  color: white;
+  color: var(--color-text);
 }
 
 .val-received {
@@ -1215,15 +1217,15 @@ input, button, textarea, select {
 }
 
 .status-insufficient {
-  background: rgba(255, 23, 68, 0.08);
-  border: 1px solid rgba(255, 23, 68, 0.25);
-  color: #ff5252;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  color: #dc2626;
 }
 
 .status-sufficient {
-  background: rgba(0, 230, 118, 0.08);
-  border: 1px solid rgba(0, 230, 118, 0.25);
-  color: #00e676;
+  background: rgba(21, 128, 61, 0.08);
+  border: 1px solid rgba(21, 128, 61, 0.25);
+  color: #15803d;
 }
 
 .margin-top {
@@ -1235,7 +1237,7 @@ input, button, textarea, select {
   width: 100%;
   padding: 12px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--success), #00b0ff);
+  background: linear-gradient(135deg, var(--success), #64b4c4);
   border: none;
   font-size: 0.92rem;
   font-weight: 700;
@@ -1244,12 +1246,12 @@ input, button, textarea, select {
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  box-shadow: 0 4px 15px rgba(0, 230, 118, 0.15);
+  box-shadow: 0 4px 15px rgba(21, 128, 61, 0.15);
   transition: all 0.3s;
 }
 
 .pay-confirm-btn:hover:not(:disabled) {
-  box-shadow: 0 4px 20px rgba(0, 230, 118, 0.35);
+  box-shadow: 0 4px 20px rgba(21, 128, 61, 0.35);
   transform: translateY(-1px);
 }
 
@@ -1269,7 +1271,7 @@ input, button, textarea, select {
 .spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(255,255,255,0.3);
+  border: 2px solid rgba(16, 42, 52, 0.3);
   border-top-color: white;
   border-radius: 50%;
   display: inline-block;
@@ -1285,9 +1287,9 @@ input, button, textarea, select {
 .receipt-box {
   width: 400px;
   border-radius: 18px;
-  background: #0d1322;
+  background: var(--bg-surface);
   border: 1px solid var(--border-glass);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 20px 50px rgba(16, 42, 52, 0.14);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -1313,8 +1315,8 @@ input, button, textarea, select {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: rgba(0, 230, 118, 0.1);
-  border: 1px solid rgba(0, 230, 118, 0.3);
+  background: rgba(21, 128, 61, 0.1);
+  border: 1px solid rgba(21, 128, 61, 0.3);
   color: var(--success);
   display: flex;
   align-items: center;
@@ -1349,7 +1351,7 @@ input, button, textarea, select {
 
 /* Ticket de papel */
 .receipt-ticket {
-  background: #151c2e;
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
   border-radius: 10px;
   padding: 14px;
@@ -1410,7 +1412,7 @@ input, button, textarea, select {
 .ticket-row strong {
   font-family: var(--font-title);
   font-size: 0.95rem;
-  color: white;
+  color: var(--color-text);
 }
 
 .text-muted { color: var(--color-muted) !important; }
@@ -1436,15 +1438,15 @@ input, button, textarea, select {
 }
 
 .alert-warning {
-  background: rgba(255, 179, 0, 0.08);
-  border-color: rgba(255, 179, 0, 0.25);
-  color: #ffb300;
+  background: rgba(194, 65, 12, 0.08);
+  border-color: rgba(194, 65, 12, 0.25);
+  color: #c2410c;
 }
 
 .alert-danger {
-  background: rgba(255, 23, 68, 0.08);
-  border-color: rgba(255, 23, 68, 0.25);
-  color: #ff5252;
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.25);
+  color: #dc2626;
 }
 
 .alert-item i {
@@ -1525,7 +1527,7 @@ input, button, textarea, select {
 
 .mod-tab:hover {
   color: var(--color-text);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(16, 42, 52, 0.03);
 }
 
 .mod-tab.active {
@@ -1568,7 +1570,7 @@ input, button, textarea, select {
   border-radius: 10px;
   padding: 10px 12px;
   margin-bottom: 8px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(16, 42, 52, 0.02);
 }
 .abono-pago-card-head {
   display: flex;
@@ -1604,7 +1606,7 @@ input, button, textarea, select {
 .btn-abono-add {
   width: 100%;
   padding: 9px 12px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 42, 52, 0.04);
   border: 1px dashed var(--border-glass);
   border-radius: 8px;
   color: var(--cyan-neon);
@@ -1618,7 +1620,7 @@ input, button, textarea, select {
   margin-bottom: 10px;
 }
 .btn-abono-add:hover {
-  background: rgba(0, 242, 254, 0.06);
+  background: rgba(100, 180, 196, 0.06);
 }
 .abono-total {
   display: flex;
@@ -1628,7 +1630,7 @@ input, button, textarea, select {
   border: 1px solid var(--border-glass);
   border-radius: 10px;
   margin: 10px 0;
-  background: rgba(0, 230, 118, 0.06);
+  background: rgba(21, 128, 61, 0.06);
   font-size: 0.9rem;
 }
 .abono-total strong {
@@ -1670,8 +1672,8 @@ input, button, textarea, select {
   gap: 6px;
   padding: 8px 14px;
   border-radius: 8px;
-  background: linear-gradient(135deg, var(--primary), rgba(127, 0, 255, 0.6));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, var(--primary), rgba(29, 130, 153, 0.6));
+  border: 1px solid rgba(16, 42, 52, 0.1);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
@@ -1690,12 +1692,12 @@ input, button, textarea, select {
 }
 
 .action-btn.secondary {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(16, 42, 52, 0.05);
   border-color: var(--border-glass);
 }
 
 .action-btn.secondary:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(16, 42, 52, 0.08);
   box-shadow: none;
 }
 
@@ -1717,7 +1719,7 @@ input, button, textarea, select {
   overflow-x: auto;
   border: 1px solid var(--border-glass);
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.1);
+  background: var(--bg-sunken);
   min-width: 0;
   max-width: 100%;
 }
@@ -1729,7 +1731,7 @@ input, button, textarea, select {
 }
 
 .data-table thead {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(16, 42, 52, 0.03);
 }
 
 .data-table th {
@@ -1746,7 +1748,7 @@ input, button, textarea, select {
 
 .data-table td {
   padding: 10px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+  border-bottom: 1px solid rgba(16, 42, 52, 0.02);
   vertical-align: middle;
 }
 
@@ -1755,7 +1757,7 @@ input, button, textarea, select {
 }
 
 .data-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(16, 42, 52, 0.02);
 }
 
 .data-table .loading-cell {
@@ -1775,17 +1777,17 @@ input, button, textarea, select {
 }
 
 .status-ok {
-  background: rgba(0, 230, 118, 0.12);
+  background: rgba(21, 128, 61, 0.12);
   color: var(--success);
 }
 
 .status-warn {
-  background: rgba(255, 179, 0, 0.12);
+  background: rgba(194, 65, 12, 0.12);
   color: var(--warning);
 }
 
 .status-critical {
-  background: rgba(255, 23, 68, 0.12);
+  background: rgba(220, 38, 38, 0.12);
   color: var(--danger);
 }
 
@@ -1803,30 +1805,30 @@ input, button, textarea, select {
 }
 
 .table-btn:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(16, 42, 52, 0.05);
 }
 
 .table-btn.btn-restock {
   color: var(--success);
-  border-color: rgba(0, 230, 118, 0.3);
+  border-color: rgba(21, 128, 61, 0.3);
 }
 
 .table-btn.btn-restock:hover {
-  background: rgba(0, 230, 118, 0.1);
+  background: rgba(21, 128, 61, 0.1);
 }
 
 .table-btn.btn-edit {
   color: var(--cyan-neon);
-  border-color: rgba(0, 242, 254, 0.3);
+  border-color: rgba(100, 180, 196, 0.3);
 }
 
 .table-btn.btn-batido {
   color: var(--primary);
-  border-color: rgba(99, 102, 241, 0.3);
+  border-color: rgba(29, 130, 153, 0.3);
 }
 
 .table-btn.btn-batido:hover {
-  background: rgba(99, 102, 241, 0.1);
+  background: rgba(29, 130, 153, 0.1);
 }
 
 .table-btn.btn-batido-active {
@@ -1836,7 +1838,7 @@ input, button, textarea, select {
 }
 
 .table-btn.btn-batido-active:hover {
-  background: rgba(0, 230, 118, 0.85);
+  background: rgba(21, 128, 61, 0.85);
 }
 
 .table-btn.btn-danger {
@@ -1855,7 +1857,7 @@ input, button, textarea, select {
 select.receta-insumo,
 input.receta-cantidad,
 input.receta-costo {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
   border-radius: 8px;
   padding: 9px 11px;
@@ -1876,17 +1878,17 @@ input.receta-costo:focus {
 
 .receta-row select option,
 select.receta-insumo option {
-  background: #0f1626;
+  background: var(--bg-surface);
   color: var(--color-text);
 }
 
 .table-btn.btn-detail {
   color: var(--primary);
-  border-color: rgba(127, 0, 255, 0.3);
+  border-color: rgba(29, 130, 153, 0.3);
 }
 
 .table-btn.btn-detail:hover {
-  background: rgba(127, 0, 255, 0.1);
+  background: rgba(29, 130, 153, 0.1);
 }
 
 .table-actions {
@@ -1908,7 +1910,7 @@ select.receta-insumo option {
 
 /* Date picker */
 .date-picker {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
   border-radius: 8px;
   padding: 7px 10px;
@@ -1967,10 +1969,10 @@ select.receta-insumo option {
   flex-shrink: 0;
 }
 
-.kpi-ventas .kpi-icon { background: rgba(0, 242, 254, 0.1); color: var(--cyan-neon); }
-.kpi-costo .kpi-icon { background: rgba(255, 179, 0, 0.1); color: var(--warning); }
-.kpi-utilidad .kpi-icon { background: rgba(0, 230, 118, 0.1); color: var(--success); }
-.kpi-alertas .kpi-icon { background: rgba(255, 23, 68, 0.1); color: var(--danger); }
+.kpi-ventas .kpi-icon { background: rgba(100, 180, 196, 0.1); color: var(--cyan-neon); }
+.kpi-costo .kpi-icon { background: rgba(194, 65, 12, 0.1); color: var(--warning); }
+.kpi-utilidad .kpi-icon { background: rgba(21, 128, 61, 0.1); color: var(--success); }
+.kpi-alertas .kpi-icon { background: rgba(220, 38, 38, 0.1); color: var(--danger); }
 
 .kpi-icon i {
   width: 20px;
@@ -1995,7 +1997,7 @@ select.receta-insumo option {
   font-size: 1.3rem;
   font-weight: 800;
   font-family: var(--font-title);
-  color: white;
+  color: var(--color-text);
 }
 
 .kpi-sub {
@@ -2110,7 +2112,7 @@ select.receta-insumo option {
 /* Client detail panel */
 .client-detail-panel {
   margin-top: 16px;
-  background: rgba(255, 255, 255, 0.01);
+  background: rgba(16, 42, 52, 0.01);
   border: 1px solid var(--border-glass);
   border-radius: 14px;
   padding: 16px;
@@ -2197,7 +2199,7 @@ select.receta-insumo option {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: #070b14;
+  background: var(--bg-app);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2218,8 +2220,8 @@ select.receta-insumo option {
   position: fixed;
   inset: 0;
   background:
-    radial-gradient(ellipse 60% 50% at 20% 30%, rgba(127, 0, 255, 0.15) 0%, transparent 70%),
-    radial-gradient(ellipse 50% 40% at 80% 70%, rgba(0, 242, 254, 0.10) 0%, transparent 70%);
+    radial-gradient(ellipse 60% 50% at 20% 30%, rgba(29, 130, 153, 0.15) 0%, transparent 70%),
+    radial-gradient(ellipse 50% 40% at 80% 70%, rgba(100, 180, 196, 0.10) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -2233,7 +2235,7 @@ select.receta-insumo option {
   width: 72px;
   height: 72px;
   border-radius: 20px;
-  background: linear-gradient(135deg, #7f00ff, #00f2fe);
+  background: linear-gradient(135deg, #1d8299, #64b4c4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2242,13 +2244,13 @@ select.receta-insumo option {
   font-weight: 800;
   color: white;
   margin: 0 auto 16px;
-  box-shadow: 0 0 40px rgba(127, 0, 255, 0.5);
+  box-shadow: 0 0 40px rgba(29, 130, 153, 0.5);
   animation: pulse-glow 3s ease-in-out infinite;
 }
 
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 30px rgba(127, 0, 255, 0.5); }
-  50% { box-shadow: 0 0 55px rgba(0, 242, 254, 0.5); }
+  0%, 100% { box-shadow: 0 0 30px rgba(29, 130, 153, 0.5); }
+  50% { box-shadow: 0 0 55px rgba(100, 180, 196, 0.5); }
 }
 
 .turno-brand h1 {
@@ -2266,14 +2268,14 @@ select.receta-insumo option {
 
 /* Contenedor principal del formulario */
 .turno-card {
-  background: rgba(15, 22, 38, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(16, 42, 52, 0.08);
   border-radius: 24px;
   padding: 36px 40px;
   width: 100%;
   max-width: 480px;
   backdrop-filter: blur(24px);
-  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 32px 80px rgba(16, 42, 52, 0.14);
   animation: slide-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -2319,30 +2321,30 @@ select.receta-insumo option {
   gap: 10px;
   padding: 20px 12px;
   border-radius: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.03);
+  border: 2px solid rgba(16, 42, 52, 0.07);
+  background: rgba(16, 42, 52, 0.03);
   cursor: pointer;
   transition: all 0.2s ease;
   user-select: none;
 }
 
 .turno-option-label:hover {
-  border-color: rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(16, 42, 52, 0.15);
+  background: rgba(16, 42, 52, 0.06);
   transform: translateY(-2px);
 }
 
 .turno-option input[type="radio"]:checked + .turno-option-label {
   border-color: var(--cyan-neon);
-  background: rgba(0, 242, 254, 0.07);
-  box-shadow: 0 0 20px rgba(0, 242, 254, 0.15);
+  background: rgba(100, 180, 196, 0.07);
+  box-shadow: 0 0 20px rgba(100, 180, 196, 0.15);
 }
 
 /* Mañana en naranja/dorado */
 .turno-option.turno-manana input[type="radio"]:checked + .turno-option-label {
-  border-color: #ffb300;
-  background: rgba(255, 179, 0, 0.08);
-  box-shadow: 0 0 20px rgba(255, 179, 0, 0.2);
+  border-color: #c2410c;
+  background: rgba(194, 65, 12, 0.08);
+  box-shadow: 0 0 20px rgba(194, 65, 12, 0.2);
 }
 
 .turno-option-emoji {
@@ -2367,7 +2369,7 @@ select.receta-insumo option {
 }
 
 .turno-option.turno-manana input[type="radio"]:checked + .turno-option-label .turno-option-name {
-  color: #ffb300;
+  color: #c2410c;
 }
 
 /* Check indicator */
@@ -2389,7 +2391,7 @@ select.receta-insumo option {
 }
 
 .turno-option.turno-manana input[type="radio"]:checked ~ .turno-check {
-  background: #ffb300;
+  background: #c2410c;
 }
 
 /* Campo de nombre del cajero */
@@ -2412,8 +2414,8 @@ select.receta-insumo option {
 .turno-field input[type="number"],
 .turno-field input[type="password"] {
   width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(16, 42, 52, 0.04);
+  border: 1px solid rgba(16, 42, 52, 0.1);
   border-radius: 10px;
   color: var(--color-text);
   font-family: var(--font-sans);
@@ -2434,14 +2436,14 @@ select.receta-insumo option {
 }
 
 .turno-field select option {
-  background: #0f1626;
+  background: var(--bg-surface);
   color: var(--color-text);
 }
 
 .turno-field input:focus,
 .turno-field select:focus {
   border-color: var(--cyan-neon);
-  box-shadow: 0 0 0 3px rgba(0, 242, 254, 0.1);
+  box-shadow: 0 0 0 3px rgba(100, 180, 196, 0.1);
 }
 
 /* Botón de iniciar turno */
@@ -2450,7 +2452,7 @@ select.receta-insumo option {
   padding: 14px;
   border-radius: 12px;
   border: none;
-  background: linear-gradient(135deg, #7f00ff, #00c3ff);
+  background: linear-gradient(135deg, #1d8299, #64b4c4);
   color: white;
   font-family: var(--font-title);
   font-size: 1rem;
@@ -2462,13 +2464,13 @@ select.receta-insumo option {
   justify-content: center;
   gap: 10px;
   margin-top: 8px;
-  box-shadow: 0 4px 20px rgba(127, 0, 255, 0.35);
+  box-shadow: 0 4px 20px rgba(29, 130, 153, 0.35);
   letter-spacing: 0.02em;
 }
 
 #btn-iniciar-turno:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(127, 0, 255, 0.5);
+  box-shadow: 0 8px 30px rgba(29, 130, 153, 0.5);
 }
 
 #btn-iniciar-turno:active:not(:disabled) {
@@ -2499,15 +2501,15 @@ select.receta-insumo option {
 }
 
 .turno-badge.badge-manana {
-  color: #ffb300;
-  border-color: rgba(255, 179, 0, 0.3);
-  background: rgba(255, 179, 0, 0.08);
+  color: #c2410c;
+  border-color: rgba(194, 65, 12, 0.3);
+  background: rgba(194, 65, 12, 0.08);
 }
 
 .turno-badge.badge-tarde {
   color: var(--cyan-neon);
-  border-color: rgba(0, 242, 254, 0.3);
-  background: rgba(0, 242, 254, 0.07);
+  border-color: rgba(100, 180, 196, 0.3);
+  background: rgba(100, 180, 196, 0.07);
 }
 
 /* Info de sesión en sidebar */
@@ -2515,8 +2517,8 @@ select.receta-insumo option {
   padding: 10px 12px;
   margin: 0 8px 8px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(16, 42, 52, 0.04);
+  border: 1px solid rgba(16, 42, 52, 0.07);
   font-size: 0.78rem;
 }
 
@@ -2539,9 +2541,9 @@ select.receta-insumo option {
   gap: 8px;
   padding: 10px 18px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 23, 68, 0.35);
-  background: rgba(255, 23, 68, 0.08);
-  color: #ff4d6d;
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
   font-family: var(--font-sans);
   font-size: 0.875rem;
   font-weight: 500;
@@ -2550,8 +2552,8 @@ select.receta-insumo option {
 }
 
 .btn-cerrar-turno:hover {
-  background: rgba(255, 23, 68, 0.15);
-  border-color: rgba(255, 23, 68, 0.6);
+  background: rgba(220, 38, 38, 0.15);
+  border-color: rgba(220, 38, 38, 0.6);
   transform: translateY(-1px);
 }
 
@@ -2560,9 +2562,9 @@ select.receta-insumo option {
   margin-top: 12px;
   padding: 10px 14px;
   border-radius: 8px;
-  background: rgba(255, 23, 68, 0.1);
-  border: 1px solid rgba(255, 23, 68, 0.3);
-  color: #ff6b6b;
+  background: rgba(220, 38, 38, 0.1);
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  color: #dc2626;
   font-size: 0.82rem;
   text-align: center;
   display: none;
@@ -2575,9 +2577,9 @@ select.receta-insumo option {
   margin-top: 16px;
   padding: 12px 16px;
   border-radius: 10px;
-  background: rgba(0, 230, 118, 0.08);
-  border: 1px solid rgba(0, 230, 118, 0.25);
-  color: #00e676;
+  background: rgba(21, 128, 61, 0.08);
+  border: 1px solid rgba(21, 128, 61, 0.25);
+  color: #15803d;
   font-size: 0.82rem;
   text-align: center;
 }
@@ -2642,7 +2644,7 @@ select.receta-insumo option {
   padding: 14px;
   border-radius: 12px;
   border: none;
-  background: linear-gradient(135deg, #7f00ff, #00c3ff);
+  background: linear-gradient(135deg, #1d8299, #64b4c4);
   color: white;
   font-family: var(--font-title);
   font-size: 1rem;
@@ -2654,13 +2656,13 @@ select.receta-insumo option {
   justify-content: center;
   gap: 10px;
   margin-top: 8px;
-  box-shadow: 0 4px 20px rgba(127, 0, 255, 0.35);
+  box-shadow: 0 4px 20px rgba(29, 130, 153, 0.35);
   letter-spacing: 0.02em;
 }
 
 #btn-quick-login:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(127, 0, 255, 0.5);
+  box-shadow: 0 8px 30px rgba(29, 130, 153, 0.5);
 }
 
 #btn-quick-login:active:not(:disabled) {
@@ -2755,7 +2757,7 @@ select.receta-insumo option {
 /* Campo de contraseña cuando es incorrecto */
 .turno-field input.input-error {
   border-color: var(--danger) !important;
-  box-shadow: 0 0 0 3px rgba(255, 23, 68, 0.15) !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.15) !important;
 }
 
 /* Botón de cerrar sesión */
@@ -2765,9 +2767,9 @@ select.receta-insumo option {
   gap: 6px;
   padding: 7px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 23, 68, 0.3);
-  background: rgba(255, 23, 68, 0.08);
-  color: #ff4d6d;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  background: rgba(220, 38, 38, 0.08);
+  color: #dc2626;
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
@@ -2776,8 +2778,8 @@ select.receta-insumo option {
 }
 
 .logout-btn:hover {
-  background: rgba(255, 23, 68, 0.15);
-  border-color: rgba(255, 23, 68, 0.55);
+  background: rgba(220, 38, 38, 0.15);
+  border-color: rgba(220, 38, 38, 0.55);
 }
 
 .logout-btn i {
@@ -2811,7 +2813,7 @@ select.receta-insumo option {
   grid-template-columns: 1fr 1fr;
   gap: 15px;
   padding: 15px 20px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-sunken);
   border-bottom: 1px solid var(--border-glass);
 }
 
@@ -2827,7 +2829,7 @@ select.receta-insumo option {
   display: flex;
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid rgba(0, 242, 254, 0.15);
+  border-bottom: 1px solid rgba(100, 180, 196, 0.15);
   padding-bottom: 6px;
 }
 
@@ -2853,7 +2855,7 @@ select.receta-insumo option {
   align-items: center;
   font-size: 0.9rem;
   color: var(--color-text);
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+  border-bottom: 1px dashed rgba(16, 42, 52, 0.1);
   padding-bottom: 6px;
 }
 
@@ -2863,8 +2865,8 @@ select.receta-insumo option {
 }
 
 .cierre-total-esperado {
-  background: rgba(127, 0, 255, 0.1);
-  border: 1px solid rgba(127, 0, 255, 0.3);
+  background: rgba(29, 130, 153, 0.1);
+  border: 1px solid rgba(29, 130, 153, 0.3);
   border-radius: 12px;
   padding: 12px 15px;
   display: flex;
@@ -2874,15 +2876,15 @@ select.receta-insumo option {
 
 .cierre-total-esperado span {
   font-size: 1rem;
-  color: #d8b4fe;
+  color: #1d8299;
   font-weight: 600;
 }
 
 .cierre-total-esperado strong {
   font-size: 1.5rem;
-  color: #fff;
+  color: var(--color-text);
   font-family: var(--font-title);
-  text-shadow: 0 0 10px rgba(127, 0, 255, 0.5);
+  text-shadow: 0 0 10px rgba(29, 130, 153, 0.5);
 }
 
 .cierre-methods-grid {
@@ -2892,7 +2894,7 @@ select.receta-insumo option {
 }
 
 .cierre-method-card {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(16, 42, 52, 0.03);
   border: 1px solid var(--border-glass);
   border-radius: 12px;
   padding: 10px 12px;
@@ -2904,8 +2906,8 @@ select.receta-insumo option {
 
 .cierre-method-card:focus-within {
   border-color: var(--cyan-neon);
-  background: rgba(56, 189, 248, 0.04);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.08);
+  background: rgba(100, 180, 196, 0.04);
+  box-shadow: 0 0 0 3px rgba(100, 180, 196, 0.08);
 }
 
 .cierre-method-head {
@@ -2942,7 +2944,7 @@ select.receta-insumo option {
 
 .cierre-method-card input.cierre-input {
   width: 100%;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
   border-radius: 8px;
   padding: 9px 11px;
@@ -2963,11 +2965,11 @@ select.receta-insumo option {
   display: flex;
   flex-direction: column;
   align-items: center;
-  background: rgba(0, 0, 0, 0.3);
+  background: var(--bg-sunken);
 }
 
 .cierre-diff-box {
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--bg-sunken);
   border: 2px solid var(--border-glass);
   border-radius: 16px;
   padding: 10px 20px;
@@ -2991,7 +2993,7 @@ select.receta-insumo option {
 .cierre-diff-box .diff-value {
   font-size: 2.2rem;
   font-family: var(--font-title);
-  color: white;
+  color: var(--color-text);
   margin-bottom: 4px;
   transition: color 0.3s ease, text-shadow 0.3s ease;
 }
@@ -3001,8 +3003,8 @@ select.receta-insumo option {
   font-weight: 700;
   padding: 2px 10px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
+  background: rgba(16, 42, 52, 0.1);
+  color: var(--color-text);
   transition: all 0.3s ease;
 }
 
@@ -3032,7 +3034,7 @@ select.receta-insumo option {
 }
 .cierre-diff-box.diff-missing .diff-status {
   background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
+  color: #dc2626;
 }
 
 .cierre-diff-box.diff-extra {
@@ -3041,12 +3043,12 @@ select.receta-insumo option {
   background: rgba(234, 179, 8, 0.05);
 }
 .cierre-diff-box.diff-extra .diff-value {
-  color: #eab308;
+  color: #a16207;
   text-shadow: 0 0 15px rgba(234, 179, 8, 0.4);
 }
 .cierre-diff-box.diff-extra .diff-status {
   background: rgba(234, 179, 8, 0.2);
-  color: #facc15;
+  color: #a16207;
 }
 
 .success-icon-anim i {
@@ -3118,7 +3120,7 @@ select.receta-insumo option {
     transform: none !important; /* Fix conflict with 1024px rule */
     width: 280px !important;
     height: 100vh !important;
-    box-shadow: 4px 0 20px rgba(0,0,0,0.5) !important;
+    box-shadow: 4px 0 20px rgba(16, 42, 52, 0.14) !important;
     transition: left 0.3s ease !important;
   }
 
@@ -3222,7 +3224,7 @@ select.receta-insumo option {
 .batido-search::placeholder { color: var(--color-muted); }
 .batido-search:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+  box-shadow: 0 0 0 3px rgba(29, 130, 153, 0.15);
 }
 
 .batido-group-title {
@@ -3238,7 +3240,7 @@ select.receta-insumo option {
 }
 
 .batido-count {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(16, 42, 52, 0.06);
   color: var(--color-muted);
   border-radius: 999px;
   padding: 1px 8px;
@@ -3258,7 +3260,7 @@ select.receta-insumo option {
   align-items: center;
   gap: 9px;
   padding: 10px 11px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(16, 42, 52, 0.03);
   border: 1px solid var(--border-glass);
   border-radius: 12px;
   cursor: pointer;
@@ -3266,8 +3268,8 @@ select.receta-insumo option {
   user-select: none;
 }
 .batido-option:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(16, 42, 52, 0.06);
+  border-color: rgba(16, 42, 52, 0.16);
   transform: translateY(-1px);
 }
 .batido-option input[type="checkbox"] {
@@ -3279,7 +3281,7 @@ select.receta-insumo option {
 }
 .batido-option:has(input:checked) {
   border-color: var(--primary);
-  background: rgba(99, 102, 241, 0.10);
+  background: rgba(29, 130, 153, 0.10);
   box-shadow: 0 0 0 3px var(--primary-glow);
 }
 .batido-option.batido-option-disabled {
@@ -3289,7 +3291,7 @@ select.receta-insumo option {
 .batido-option.batido-option-disabled:hover {
   transform: none;
   border-color: var(--border-glass);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(16, 42, 52, 0.03);
 }
 
 .batido-check {
@@ -3297,8 +3299,8 @@ select.receta-insumo option {
   width: 20px;
   height: 20px;
   border-radius: 6px;
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(16, 42, 52, 0.18);
+  background: rgba(16, 42, 52, 0.04);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3352,7 +3354,7 @@ select.receta-insumo option {
 .batido-badge.ok { background: rgba(34, 197, 94, 0.14); color: var(--success); }
 .batido-badge.low { background: rgba(245, 158, 11, 0.14); color: var(--warning); }
 .batido-badge.out { background: rgba(239, 68, 68, 0.14); color: var(--danger); }
-.batido-badge.neutral { background: rgba(99, 102, 241, 0.14); color: var(--primary); }
+.batido-badge.neutral { background: rgba(29, 130, 153, 0.14); color: var(--primary); }
 
 @media (max-width: 480px) {
   .batido-grid { grid-template-columns: 1fr; }
@@ -3559,9 +3561,9 @@ select.receta-insumo option {
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.35), rgba(56, 189, 248, 0.25));
+  background: linear-gradient(135deg, rgba(29, 130, 153, 0.35), rgba(100, 180, 196, 0.25));
   color: var(--cyan-neon);
-  border: 1px solid rgba(99, 102, 241, 0.4);
+  border: 1px solid rgba(29, 130, 153, 0.4);
 }
 .ctd-header-icon i { width: 22px; height: 22px; }
 
@@ -3583,7 +3585,7 @@ select.receta-insumo option {
   border: 1px solid var(--border-glass);
   border-radius: 16px;
   padding: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 8px 24px rgba(16, 42, 52, 0.14);
 }
 
 .ctd-card-head {
@@ -3646,7 +3648,7 @@ select.receta-insumo option {
 .ctd-table td {
   padding: 7px 6px;
   text-align: right;
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+  border-bottom: 1px dashed rgba(16, 42, 52, 0.06);
   color: var(--color-text);
 }
 .ctd-table td:first-child { text-align: left; color: var(--color-muted); }
@@ -3693,7 +3695,7 @@ select.receta-insumo option {
   padding: 14px;
   border-radius: 12px;
   border: 1px solid var(--border-glass);
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-sunken);
 }
 .ctd-kpi-item span {
   font-size: 0.72rem;
@@ -3711,7 +3713,7 @@ select.receta-insumo option {
   align-items: center;
   gap: 10px;
   padding: 9px 2px;
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+  border-bottom: 1px dashed rgba(16, 42, 52, 0.06);
 }
 .ctd-row span { color: var(--color-muted); font-size: 0.85rem; }
 .ctd-row strong { font-size: 0.92rem; color: var(--color-text); }
@@ -3745,7 +3747,7 @@ select.receta-insumo option {
   gap: 5px;
   padding: 12px;
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-sunken);
   border: 1px solid var(--border-glass);
 }
 .ctd-declare-label {
@@ -3812,7 +3814,7 @@ select.receta-insumo option {
 .wa-panel {
   border: 1px solid var(--border-glass);
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--bg-sunken);
   padding: 14px 16px;
   margin-bottom: 16px;
 }
@@ -3848,7 +3850,7 @@ select.receta-insumo option {
   border: 1px solid var(--border-glass);
   border-radius: 8px;
   padding: 10px 12px;
-  background: rgba(0, 0, 0, 0.15);
+  background: var(--bg-sunken);
 }
 .wa-msg-head {
   display: flex;
@@ -3865,7 +3867,7 @@ select.receta-insumo option {
   font-family: var(--font-sans);
   font-size: 0.78rem;
   color: var(--color-muted);
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   padding: 10px;
   border-radius: 6px;
   margin: 0;
@@ -3882,9 +3884,9 @@ select.receta-insumo option {
   gap: 12px;
   margin-bottom: 16px;
 }
-.cred-kpi-cobrar .kpi-icon { background: rgba(0, 242, 254, 0.1); color: var(--cyan-neon); }
-.cred-kpi-clientes .kpi-icon { background: rgba(139, 92, 246, 0.12); color: #a78bfa; }
-.cred-kpi-limite .kpi-icon { background: rgba(0, 230, 118, 0.1); color: var(--success); }
+.cred-kpi-cobrar .kpi-icon { background: rgba(100, 180, 196, 0.1); color: var(--cyan-neon); }
+.cred-kpi-clientes .kpi-icon { background: rgba(139, 92, 246, 0.12); color: #1d8299; }
+.cred-kpi-limite .kpi-icon { background: rgba(21, 128, 61, 0.1); color: var(--success); }
 
 /* --- Avatar de cliente --- */
 .client-avatar {
@@ -3909,15 +3911,15 @@ select.receta-insumo option {
 /* --- Barra de uso de crédito --- */
 .credit-bar {
   height: 5px; border-radius: 3px; overflow: hidden;
-  background: rgba(255,255,255,0.08); margin-top: 6px; min-width: 70px;
+  background: rgba(16, 42, 52, 0.08); margin-top: 6px; min-width: 70px;
 }
 .credit-bar-fill {
   height: 100%; border-radius: 3px;
   background: linear-gradient(90deg, var(--success), var(--cyan-neon));
   transition: width 0.3s ease;
 }
-.credit-bar-fill.warn { background: linear-gradient(90deg, var(--warning), #ffb300); }
-.credit-bar-fill.danger { background: linear-gradient(90deg, var(--danger), #ff5252); }
+.credit-bar-fill.warn { background: linear-gradient(90deg, var(--warning), #c2410c); }
+.credit-bar-fill.danger { background: linear-gradient(90deg, var(--danger), #dc2626); }
 
 /* --- Cabecera detalle de cliente --- */
 .detail-client-header { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -3930,10 +3932,10 @@ select.receta-insumo option {
 /* --- Tarjetas de estadísticas con icono --- */
 .stat-card .stat-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
 .stat-card .stat-icon i { width: 17px; height: 17px; }
-.stat-card.stat-deuda .stat-icon { background: rgba(255, 23, 68, 0.1); color: var(--danger); }
-.stat-card.stat-limite .stat-icon { background: rgba(139, 92, 246, 0.12); color: #a78bfa; }
-.stat-card.stat-disponible .stat-icon { background: rgba(0, 242, 254, 0.1); color: var(--cyan-neon); }
-.stat-card.stat-compras .stat-icon { background: rgba(0, 230, 118, 0.1); color: var(--success); }
+.stat-card.stat-deuda .stat-icon { background: rgba(220, 38, 38, 0.1); color: var(--danger); }
+.stat-card.stat-limite .stat-icon { background: rgba(139, 92, 246, 0.12); color: #1d8299; }
+.stat-card.stat-disponible .stat-icon { background: rgba(100, 180, 196, 0.1); color: var(--cyan-neon); }
+.stat-card.stat-compras .stat-icon { background: rgba(21, 128, 61, 0.1); color: var(--success); }
 
 /* --- Recibo / Factura --- */
 .ticket-brand { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 2px; }
@@ -3945,8 +3947,8 @@ select.receta-insumo option {
   color: #fff; box-shadow: 0 0 12px var(--cyan-glow);
 }
 .ticket-total-row {
-  background: rgba(0, 242, 254, 0.06);
-  border: 1px solid rgba(0, 242, 254, 0.18);
+  background: rgba(100, 180, 196, 0.06);
+  border: 1px solid rgba(100, 180, 196, 0.18);
   border-radius: 8px;
   padding: 8px 10px;
 }
@@ -3954,8 +3956,8 @@ select.receta-insumo option {
 
 /* --- Modal de Crédito (facturar a crédito) --- */
 .credit-selected-card {
-  background: rgba(0, 230, 118, 0.06);
-  border: 1px solid rgba(0, 230, 118, 0.25);
+  background: rgba(21, 128, 61, 0.06);
+  border: 1px solid rgba(21, 128, 61, 0.25);
   border-radius: 10px;
   padding: 12px;
   display: flex;
@@ -4015,10 +4017,10 @@ select.receta-insumo option {
   font-size: 0.95rem;
   line-height: 1.3;
   text-align: center;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 24px rgba(16, 42, 52, 0.14);
 }
 #aviso-conexion.aviso-rojo { background: var(--danger); color: #fff; }
-#aviso-conexion.aviso-amarillo { background: var(--warning); color: #1a1300; }
+#aviso-conexion.aviso-amarillo { background: var(--warning); color: #fff7ed; }
 #aviso-conexion button {
   border: none;
   border-radius: 8px;
@@ -4026,11 +4028,11 @@ select.receta-insumo option {
   margin-left: 6px;
   font-weight: 600;
   cursor: pointer;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--bg-sunken);
   color: inherit;
 }
 #aviso-conexion .aviso-chip {
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--bg-sunken);
   border-radius: 999px;
   padding: 2px 10px;
   font-weight: 700;
@@ -4145,7 +4147,7 @@ select.receta-insumo option {
 .usr-tu { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; background: var(--cyan-glow); color: var(--cyan-neon); font-weight: 600; }
 .usr-rol { font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 .usr-rol-admin { background: var(--warning-glow); color: var(--warning); }
-.usr-rol-cajero { background: var(--primary-glow); color: #a5b4fc; }
+.usr-rol-cajero { background: var(--primary-glow); color: #1d8299; }
 .usr-permisos { display: flex; flex-wrap: wrap; gap: 6px; }
 .usr-chip { font-size: 0.75rem; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border-glass); background: var(--bg-surface); }
 .usr-chip-total { border-color: var(--warning); color: var(--warning); }
@@ -4168,7 +4170,7 @@ select.receta-insumo option {
    ============================================ */
 .tes-total {
   padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border-glass);
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(56, 189, 248, 0.06));
+  background: linear-gradient(135deg, rgba(29, 130, 153, 0.12), rgba(100, 180, 196, 0.06));
 }
 .tes-total-label { font-size: 0.8rem; color: var(--color-muted); text-transform: uppercase; letter-spacing: 1px; }
 .tes-total-valor { font-family: var(--font-title); font-size: 2rem; font-weight: 800; margin: 4px 0; }
@@ -4256,8 +4258,8 @@ select.receta-insumo option {
 /* ===== Cobrar abono: marcar lo que paga y cobrar en Bs/US$ ===== */
 .abono-paso { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--cyan-neon); margin: 12px 0 6px; }
 .abono-deudas { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
-.abono-deuda { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-glass); border-radius: 10px; background: rgba(255, 255, 255, 0.02); cursor: pointer; }
-.abono-deuda:has(input:checked) { border-color: var(--success); background: rgba(0, 230, 118, 0.08); }
+.abono-deuda { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-glass); border-radius: 10px; background: rgba(16, 42, 52, 0.02); cursor: pointer; }
+.abono-deuda:has(input:checked) { border-color: var(--success); background: rgba(21, 128, 61, 0.08); }
 .abono-deuda input { width: 20px; height: 20px; flex: none; }
 .abono-deuda-info { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .abono-deuda-fecha { font-size: 0.72rem; color: var(--text-muted); }
@@ -4284,34 +4286,34 @@ select.receta-insumo option {
   .abono-cobra { grid-column: 1 / -1; }
 }
 .abono-metodo-fila select, .abono-metodo-fila input, .abono-otro input {
-  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 8px;
+  background: var(--bg-sunken); border: 1px solid var(--border-glass); border-radius: 8px;
   padding: 9px 11px; outline: none; font-size: 0.9rem; color: inherit; font-family: inherit; width: 100%;
 }
 .abono-metodo-fila select { cursor: pointer; }
-.abono-metodo-fila select option { background: #0b0f1a; color: #fff; }
+.abono-metodo-fila select option { background: #ffffff; color: var(--color-text); }
 .abono-metodo-fila select:focus, .abono-metodo-fila input:focus, .abono-otro input:focus { border-color: var(--cyan-neon); box-shadow: 0 0 8px var(--cyan-glow); }
 
 /* Cobro de abono: referencia y recibo */
 .abono-metodo-fila .abono-ref { grid-column: 1 / -1; }
 .abono-recibo { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 0.85rem; cursor: pointer; }
 .abono-recibo input { width: 18px; height: 18px; }
-.recibo-texto { white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.45; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 10px; padding: 12px; max-height: 55vh; overflow-y: auto; margin: 0; }
+.recibo-texto { white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; line-height: 1.45; background: var(--bg-sunken); border: 1px solid var(--border-glass); border-radius: 10px; padding: 12px; max-height: 55vh; overflow-y: auto; margin: 0; }
 .mov-acciones { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 /* Deudas por antigüedad */
 .antiguedad-tramos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
-.antig-tramo { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; border: 1px solid var(--border-glass); background: rgba(255, 255, 255, 0.02); }
+.antig-tramo { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; border: 1px solid var(--border-glass); background: rgba(16, 42, 52, 0.02); }
 .antig-tramo span { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
 .antig-tramo strong { font-family: var(--font-title); font-size: 1.15rem; }
 .antig-tramo small { color: var(--text-muted); }
 .antig-t0 { border-left: 4px solid var(--success); }
-.antig-t1 { border-left: 4px solid #ffd800; }
+.antig-t1 { border-left: 4px solid #a16207; }
 .antig-t2 { border-left: 4px solid var(--warning); }
 .antig-t3, .antig-t4 { border-left: 4px solid var(--danger); }
 .antig-dias { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; }
-.antig-ok { background: rgba(0, 230, 118, 0.12); color: var(--success); }
-.antig-alerta { background: rgba(255, 216, 0, 0.12); color: #ffd800; }
-.antig-media { background: rgba(255, 179, 0, 0.14); color: var(--warning); }
-.antig-vieja { background: rgba(255, 23, 68, 0.14); color: var(--danger); }
+.antig-ok { background: rgba(21, 128, 61, 0.12); color: var(--success); }
+.antig-alerta { background: rgba(255, 216, 0, 0.12); color: #a16207; }
+.antig-media { background: rgba(194, 65, 12, 0.14); color: var(--warning); }
+.antig-vieja { background: rgba(220, 38, 38, 0.14); color: var(--danger); }
 /* Errores de cierre */
 .errores-fila { cursor: pointer; }
 .errores-detalle { display: none; }
@@ -4324,40 +4326,40 @@ select.receta-insumo option {
 .bat-paso:first-child { margin-top: 4px; }
 .bat-paso small { font-weight: 500; color: var(--text-muted); font-size: 0.75rem; }
 .bat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; }
-.bat-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 8px 12px; min-height: 104px; border-radius: 16px; border: 2px solid var(--border-glass); background: rgba(255, 255, 255, 0.03); cursor: pointer; text-align: center; transition: transform .12s, border-color .12s, background .12s; user-select: none; }
-.bat-tile:hover { transform: translateY(-2px); border-color: rgba(0, 242, 254, 0.45); }
+.bat-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 8px 12px; min-height: 104px; border-radius: 16px; border: 2px solid var(--border-glass); background: rgba(16, 42, 52, 0.03); cursor: pointer; text-align: center; transition: transform .12s, border-color .12s, background .12s; user-select: none; }
+.bat-tile:hover { transform: translateY(-2px); border-color: rgba(100, 180, 196, 0.45); }
 .bat-tile input { position: absolute; opacity: 0; pointer-events: none; }
 .bat-tile-emoji { font-size: 2.1rem; line-height: 1; }
 .bat-tile-nombre { font-size: 0.85rem; font-weight: 600; line-height: 1.2; }
-.bat-tile:has(input:checked) { border-color: var(--success); background: linear-gradient(160deg, rgba(0, 230, 118, 0.2), rgba(0, 230, 118, 0.05)); box-shadow: 0 0 0 3px rgba(0, 230, 118, 0.15); }
-.bat-tile:has(input:checked)::after { content: '✓'; position: absolute; top: 6px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--success); color: #04210f; font-size: 0.75rem; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.bat-tile:has(input:checked) { border-color: var(--success); background: linear-gradient(160deg, rgba(21, 128, 61, 0.2), rgba(21, 128, 61, 0.05)); box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.15); }
+.bat-tile:has(input:checked)::after { content: '✓'; position: absolute; top: 6px; right: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--success); color: #ecfdf3; font-size: 0.75rem; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .bat-tile-off { opacity: 0.4; cursor: not-allowed; filter: grayscale(0.8); }
 .bat-tile-off:hover { transform: none; border-color: var(--border-glass); }
 .bat-tile-agotado { font-size: 0.65rem; font-weight: 700; color: var(--danger); text-transform: uppercase; letter-spacing: 0.5px; }
-.bat-resumen { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: rgba(0, 242, 254, 0.06); border: 1px solid rgba(0, 242, 254, 0.25); font-size: 0.9rem; line-height: 1.4; }
+.bat-resumen { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: rgba(100, 180, 196, 0.06); border: 1px solid rgba(100, 180, 196, 0.25); font-size: 0.9rem; line-height: 1.4; }
 .bat-resumen strong { color: var(--cyan-neon); }
 .cart-opciones { color: var(--cyan-neon); font-weight: 500; font-size: 0.8rem; }
 
 /* Revisión del cierre */
 .revision-box { width: 980px !important; max-width: 96vw !important; max-height: 94vh !important; display: flex; flex-direction: column; }
 .revision-contenido { overflow-y: auto; padding: 4px 22px 10px; flex: 1; }
-.rev-cabecera { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-glass); font-size: 0.85rem; }
+.rev-cabecera { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; padding: 12px 14px; border-radius: 12px; background: rgba(16, 42, 52, 0.03); border: 1px solid var(--border-glass); font-size: 0.85rem; }
 .rev-cabecera strong { font-size: 1rem; }
 .rev-ya { color: var(--success); font-weight: 600; }
 .rev-titulo { margin: 18px 0 8px; font-size: 1rem; }
 .rev-hallazgos { display: flex; flex-direction: column; gap: 8px; }
 .rev-h { padding: 10px 12px; border-radius: 10px; font-size: 0.88rem; line-height: 1.4; border-left: 4px solid; }
-.rev-h-error { background: rgba(255, 179, 0, 0.1); border-color: var(--warning); }
-.rev-h-alerta { background: rgba(255, 23, 68, 0.1); border-color: var(--danger); }
-.rev-h-info { background: rgba(0, 242, 254, 0.07); border-color: var(--cyan-neon); }
-.rev-h-ok { background: rgba(0, 230, 118, 0.1); border-color: var(--success); }
+.rev-h-error { background: rgba(194, 65, 12, 0.1); border-color: var(--warning); }
+.rev-h-alerta { background: rgba(220, 38, 38, 0.1); border-color: var(--danger); }
+.rev-h-info { background: rgba(100, 180, 196, 0.07); border-color: var(--cyan-neon); }
+.rev-h-ok { background: rgba(21, 128, 61, 0.1); border-color: var(--success); }
 .rev-tabla td { vertical-align: top; }
 .rev-grupo { margin-bottom: 12px; border: 1px solid var(--border-glass); border-radius: 12px; overflow: hidden; }
-.rev-grupo-titulo { padding: 8px 12px; background: rgba(255, 255, 255, 0.04); font-weight: 700; font-size: 0.88rem; }
+.rev-grupo-titulo { padding: 8px 12px; background: rgba(16, 42, 52, 0.04); font-weight: 700; font-size: 0.88rem; }
 .rev-pago { display: grid; grid-template-columns: 22px 52px 56px 1fr auto 100px; gap: 8px; align-items: center; padding: 7px 12px; border-top: 1px solid var(--border-glass); font-size: 0.82rem; cursor: pointer; }
 .rev-pago input { width: 17px; height: 17px; }
-.rev-pago:has(input:checked) { background: rgba(0, 230, 118, 0.07); }
-.rev-pago-falta { background: rgba(255, 23, 68, 0.07); }
+.rev-pago:has(input:checked) { background: rgba(21, 128, 61, 0.07); }
+.rev-pago-falta { background: rgba(220, 38, 38, 0.07); }
 .rev-pago-tipo { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
 .rev-pago-det { min-width: 0; }
 .rev-pago-monto { font-weight: 700; text-align: right; white-space: nowrap; }
@@ -4366,24 +4368,24 @@ select.receta-insumo option {
 .rev-anotado { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; border-top: 1px dashed var(--border-glass); font-size: 0.8rem; }
 .rev-chip { padding: 3px 8px; border-radius: 8px; font-weight: 600; }
 .rev-chip small { font-weight: 500; }
-.rev-chip-ok { background: rgba(0, 230, 118, 0.12); color: var(--success); }
-.rev-chip-error { background: rgba(255, 179, 0, 0.14); color: var(--warning); }
-.rev-chip-alerta { background: rgba(255, 23, 68, 0.14); color: var(--danger); }
-.rev-chip-info { background: rgba(0, 242, 254, 0.1); color: var(--cyan-neon); }
+.rev-chip-ok { background: rgba(21, 128, 61, 0.12); color: var(--success); }
+.rev-chip-error { background: rgba(194, 65, 12, 0.14); color: var(--warning); }
+.rev-chip-alerta { background: rgba(220, 38, 38, 0.14); color: var(--danger); }
+.rev-chip-info { background: rgba(100, 180, 196, 0.1); color: var(--cyan-neon); }
 .rev-resultado { display: flex; flex-direction: column; gap: 6px; }
 .rev-opcion { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-glass); border-radius: 10px; cursor: pointer; font-size: 0.88rem; }
-.rev-opcion:has(input:checked) { border-color: var(--success); background: rgba(0, 230, 118, 0.08); }
-.rev-resultado textarea, .rev-resultado input[type="text"] { width: 100%; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 8px; padding: 9px 11px; color: inherit; font-family: inherit; }
+.rev-opcion:has(input:checked) { border-color: var(--success); background: rgba(21, 128, 61, 0.08); }
+.rev-resultado textarea, .rev-resultado input[type="text"] { width: 100%; background: var(--bg-sunken); border: 1px solid var(--border-glass); border-radius: 8px; padding: 9px 11px; color: inherit; font-family: inherit; }
 @media (max-width: 700px) { .rev-pago { grid-template-columns: 22px 1fr auto; } .rev-pago-hora, .rev-pago-tipo, .rev-pago-estado { display: none; } }
 
 /* Sabores más vendidos */
 .sabores-resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .sabores-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 10px; }
-.sabor-bloque { border: 1px solid var(--border-glass); border-radius: 12px; padding: 12px 14px; background: rgba(255, 255, 255, 0.02); }
+.sabor-bloque { border: 1px solid var(--border-glass); border-radius: 12px; padding: 12px 14px; background: rgba(16, 42, 52, 0.02); }
 .sabor-bloque h4 { margin: 0 0 10px; font-size: 0.95rem; }
 .sabor-fila { display: grid; grid-template-columns: minmax(110px, 1.2fr) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 0.85rem; }
 .sabor-nombre { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sabor-barra { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.sabor-barra { height: 10px; border-radius: 6px; background: rgba(16, 42, 52, 0.06); overflow: hidden; }
 .sabor-barra span { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--cyan-neon), var(--success)); }
 .sabor-veces { font-family: var(--font-title); min-width: 28px; text-align: right; }
 
@@ -4406,7 +4408,7 @@ select.receta-insumo option {
 /* Tesorería: bolsillos Reposición / Ganancia */
 #tes-bolsillos { margin-bottom: 14px; }
 .bol-tarjetas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 6px 0 10px; }
-.bol-tarjeta { border: 1px solid var(--border-glass); border-left: 4px solid var(--warning); border-radius: 12px; padding: 12px 14px; background: rgba(255, 255, 255, 0.02); }
+.bol-tarjeta { border: 1px solid var(--border-glass); border-left: 4px solid var(--warning); border-radius: 12px; padding: 12px 14px; background: rgba(16, 42, 52, 0.02); }
 .bol-tarjeta.bol-gan { border-left-color: var(--success); }
 .bol-tarjeta-titulo { font-weight: 600; font-size: 0.9rem; }
 .bol-tarjeta-titulo small { font-weight: 400; color: var(--color-muted); }
@@ -4435,5 +4437,127 @@ select.receta-insumo option {
 .bol-bloque-head { margin-top: 0; }
 .bol-bloque-head .action-btn { width: auto; flex: 0 0 auto; }
 .bol-bloque .bol-tab { padding: 8px 16px; font-size: 0.9rem; }
-.bol-input { width: 120px; max-width: 100%; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-glass); border-radius: 8px; padding: 6px 8px; color: var(--color-text); font: inherit; font-size: 0.85rem; }
+.bol-input { width: 120px; max-width: 100%; background: var(--bg-sunken); border: 1px solid var(--border-glass); border-radius: 8px; padding: 6px 8px; color: var(--color-text); font: inherit; font-size: 0.85rem; }
 .bol-input:focus { outline: none; border-color: var(--cyan-neon); }
+
+/* ============================================ */
+/* ENCABEZADOS FIJOS EN LAS TABLAS              */
+/* La tabla baja dentro de su recuadro y la fila */
+/* de títulos se queda arriba, siempre visible. */
+/* ============================================ */
+.data-table-wrapper,
+.data-table-container {
+  max-height: 70vh;
+  overflow: auto;
+}
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-surface);
+}
+
+
+/* ============================================
+   ORDEN DE COMPRA
+   ============================================ */
+.oc-datos {
+  display: grid; grid-template-columns: 2fr 1.4fr 0.8fr 0.8fr; gap: 12px;
+  background: rgba(16, 42, 52, 0.03); border: 1px solid var(--border-glass);
+  border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;
+}
+.oc-datos .form-group { margin-bottom: 0; }
+.oc-datos .oc-campo-completo { grid-column: 1 / -1; }
+@media (max-width: 800px) { .oc-datos { grid-template-columns: 1fr 1fr; } .oc-datos .oc-campo-ancho { grid-column: 1 / -1; } }
+.oc-filtros { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.oc-filtros select, .oc-filtros input[type=date], .oc-buscar {
+  background: var(--bg-sunken); border: 1px solid var(--border-glass); border-radius: 8px;
+  padding: 8px 12px; color: var(--color-text); font-size: 0.85rem; outline: none;
+}
+.oc-buscar { min-width: 200px; flex: 1; max-width: 320px; }
+.oc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--color-muted); cursor: pointer; user-select: none; }
+.oc-fecha { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--color-muted); }
+.oc-tabla tbody tr.oc-fila-sel { background: rgba(29, 130, 153, 0.08); }
+.oc-tabla tbody tr.oc-fila-sel td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+.oc-tabla td.orden-item-total { text-align: right; }
+.oc-resumen {
+  position: sticky; bottom: 0; z-index: 3; margin-top: 12px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  background: var(--bg-surface); border: 1px solid var(--border-glass); border-radius: 12px;
+  padding: 12px 16px; box-shadow: 0 -8px 24px rgba(16, 42, 52, 0.14);
+}
+.oc-resumen-label { font-size: 0.72rem; color: var(--color-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.oc-resumen-items { font-size: 1.15rem; font-weight: 700; }
+.oc-resumen-total { font-size: 1.5rem; font-weight: 800; color: var(--success); font-family: var(--font-title); }
+.oc-num { font-family: var(--font-title); font-weight: 700; color: var(--primary); white-space: nowrap; }
+.oc-doc-cab { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 14px; font-size: 0.85rem; }
+.oc-doc-cab .k { color: var(--color-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.oc-doc-tabla { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.oc-doc-tabla th { text-align: left; color: var(--color-muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; padding: 6px 4px; border-bottom: 1px solid var(--border-glass); }
+.oc-doc-tabla td { padding: 7px 4px; border-bottom: 1px solid rgba(16, 42, 52, 0.05); vertical-align: top; }
+.oc-doc-tabla .num { text-align: right; white-space: nowrap; }
+.oc-acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.prov-lista { max-height: 240px; overflow-y: auto; margin-bottom: 14px; border: 1px solid var(--border-glass); border-radius: 10px; }
+.prov-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border-glass); }
+.prov-item:last-child { border-bottom: none; }
+.prov-item .prov-info { flex: 1; min-width: 0; }
+.prov-item .prov-info small { color: var(--color-muted); display: block; }
+
+
+/* ============================================
+   TEMA CLARO — colores del logo (turquesa #64B4C4 + negro)
+   ============================================ */
+/* Barra lateral negra como el logo, con acentos turquesa */
+.sidebar {
+  --color-text: #eef6f8;
+  --color-muted: #9fb3ba;
+  --border-glass: rgba(255, 255, 255, 0.08);
+  --cyan-neon: #64b4c4;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  color: var(--color-text);
+}
+.sidebar .nav-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.sidebar .nav-item.active {
+  background: rgba(100, 180, 196, 0.16);
+  color: #7fd0de;
+  border: 1px solid rgba(100, 180, 196, 0.35);
+  box-shadow: inset 3px 0 0 #64b4c4;
+}
+.brand-logo {
+  object-fit: cover; background: #000; padding: 0;
+  box-shadow: 0 0 0 1px rgba(100, 180, 196, 0.35);
+}
+.turno-brand-icon.brand-logo { width: 96px; height: 96px; border-radius: 24px; animation: none; box-shadow: 0 10px 30px rgba(16, 42, 52, 0.25); }
+
+/* Encabezado y tarjetas: blanco con sombra suave */
+.top-header, .app-header, header.header { background: #ffffff; border-bottom: 1px solid var(--border-glass); }
+.data-table-wrapper, .data-table-container { background: #ffffff; }
+.data-table thead th { background: #f1f7f9; color: #3d4b52; }
+.data-table tbody tr:hover { background: #f3f9fb; }
+
+/* Campos de formulario: blancos con borde, foco turquesa */
+input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { color: var(--color-text); }
+.form-group input:focus, .form-group textarea:focus, .form-group select:focus,
+input:focus, select:focus, textarea:focus { border-color: var(--border-focus); box-shadow: 0 0 0 3px rgba(100, 180, 196, 0.18); outline: none; }
+select option { background: #ffffff; color: var(--color-text); }
+::placeholder { color: #93a2a9; }
+::-webkit-scrollbar-thumb { background-color: rgba(16, 42, 52, 0.18); }
+
+/* Pantalla de turno (login) clara */
+#turno-screen { background: linear-gradient(160deg, #f4f9fa 0%, #e3eff2 100%); }
+
+.product-card:hover .add-btn i { color: #fff; }
+
+/* Botones de color: texto blanco (antes heredaban el texto claro del tema oscuro) */
+.checkout-btn, .action-btn:not(.secondary) { color: #fff; }
+.checkout-btn:disabled { color: #fff; opacity: 0.45; }
+.action-btn.secondary { color: var(--color-text); background: #ffffff; border: 1px solid var(--border-glass); }
+.action-btn.secondary:hover { background: #f1f7f9; }
+
+/* Logo original tal cual: completo, sin recortar esquinas ni deformar */
+img.brand-logo { object-fit: contain; border-radius: 0; background: #000; box-shadow: none; padding: 0; }
+.turno-brand-icon.brand-logo { width: 110px; height: 110px; border-radius: 0; box-shadow: 0 10px 30px rgba(16, 42, 52, 0.25); }
+.brand-icon.brand-logo { width: 42px; height: 42px; min-width: 42px; }
+.ticket-brand img.brand-mark { width: 34px; height: 34px; }

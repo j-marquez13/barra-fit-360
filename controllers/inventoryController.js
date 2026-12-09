@@ -12,7 +12,7 @@ import * as db from '../db.js';
 export async function getInsumos(req, res) {
   try {
     const insumos = await db.query(`
-      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, updated_at
+      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, unidades_por_paquete, nombre_paquete, updated_at
       FROM insumos
       ORDER BY nombre ASC
     `);
@@ -21,6 +21,17 @@ export async function getInsumos(req, res) {
     console.error('Error al listar insumos:', error);
     return res.status(500).json({ error: 'Error al consultar inventario.' });
   }
+}
+
+// Compra por paquete: unidades que trae (0 = se compra por unidad) y su nombre ("paquete", "caja"…).
+// El inventario, las recetas y el costo siguen SIEMPRE en unidades: el paquete solo sirve para
+// pedir y recibir en la orden de compra (1 paquete = N unidades).
+function datosPaquete(body, actual = {}) {
+  const upp = body.unidades_por_paquete === undefined ? parseFloat(actual.unidades_por_paquete) || 0 : parseFloat(body.unidades_por_paquete) || 0;
+  const nombreRaw = body.nombre_paquete === undefined ? actual.nombre_paquete : body.nombre_paquete;
+  const nombre = String(nombreRaw || '').trim().slice(0, 30);
+  if (upp < 0) throw Object.assign(new Error('Las unidades por paquete no pueden ser negativas.'), { status: 400 });
+  return { unidades_por_paquete: upp > 0 ? upp : 0, nombre_paquete: upp > 0 ? (nombre || 'paquete') : null };
 }
 
 // POST /api/insumos — Crear un nuevo insumo
@@ -37,10 +48,11 @@ export async function createInsumo(req, res) {
       return res.status(409).json({ error: `Ya existe un insumo con el nombre '${nombre}'.` });
     }
 
+    const paquete = datosPaquete(req.body);
     const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
     const sql = isPg
-      ? 'INSERT INTO insumos (nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *'
-      : 'INSERT INTO insumos (nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)';
+      ? 'INSERT INTO insumos (nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, unidades_por_paquete, nombre_paquete) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *'
+      : 'INSERT INTO insumos (nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, unidades_por_paquete, nombre_paquete) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)';
 
     const result = await db.execute(sql, [
       nombre,
@@ -53,7 +65,9 @@ export async function createInsumo(req, res) {
       !!es_base_liquida,
       !!es_sabor_batido,
       parseFloat(cantidad_sola) || 0,
-      parseFloat(cantidad_combinada) || 0
+      parseFloat(cantidad_combinada) || 0,
+      paquete.unidades_por_paquete,
+      paquete.nombre_paquete
     ]);
 
     let insumo;
@@ -66,6 +80,7 @@ export async function createInsumo(req, res) {
 
     return res.status(201).json({ mensaje: 'Insumo creado con éxito.', insumo });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error al crear insumo:', error);
     return res.status(500).json({ error: 'Error interno al registrar el insumo.', detalle: error.message });
   }
@@ -77,15 +92,17 @@ export async function updateInsumo(req, res) {
   const { nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada } = req.body;
 
   try {
-    const existing = await db.query('SELECT id FROM insumos WHERE id = $1', [id]);
+    const existing = await db.query('SELECT id, unidades_por_paquete, nombre_paquete FROM insumos WHERE id = $1', [id]);
     if (existing.length === 0) {
       return res.status(404).json({ error: 'Insumo no encontrado.' });
     }
+    // Si no se manda el paquete, se deja como estaba
+    const paquete = datosPaquete(req.body, existing[0]);
 
     await db.execute(`
       UPDATE insumos 
-      SET nombre = $1, unidad_medida = $2, stock_actual = $3, stock_minimo = $4, stock_fijo = $5, costo_unitario = $6, es_para_batidos = $7, es_base_liquida = $8, es_sabor_batido = $9, cantidad_sola = $10, cantidad_combinada = $11, updated_at = CURRENT_TIMESTAMP
-      WHERE id = $12
+      SET nombre = $1, unidad_medida = $2, stock_actual = $3, stock_minimo = $4, stock_fijo = $5, costo_unitario = $6, es_para_batidos = $7, es_base_liquida = $8, es_sabor_batido = $9, cantidad_sola = $10, cantidad_combinada = $11, unidades_por_paquete = $12, nombre_paquete = $13, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $14
     `, [
       nombre,
       unidad_medida,
@@ -98,12 +115,15 @@ export async function updateInsumo(req, res) {
       !!es_sabor_batido,
       parseFloat(cantidad_sola) || 0,
       parseFloat(cantidad_combinada) || 0,
+      paquete.unidades_por_paquete,
+      paquete.nombre_paquete,
       id
     ]);
 
     const updated = await db.query('SELECT * FROM insumos WHERE id = $1', [id]);
     return res.json({ mensaje: 'Insumo actualizado.', insumo: updated[0] });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error al actualizar insumo:', error);
     return res.status(500).json({ error: 'Error al actualizar el insumo.', detalle: error.message });
   }
@@ -320,7 +340,7 @@ export async function getValorizacionInventario(req, res) {
 export async function getOrdenCompra(req, res) {
   try {
     const insumos = await db.query(`
-      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario 
+      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, unidades_por_paquete, nombre_paquete
       FROM insumos
       ORDER BY nombre ASC
     `);
@@ -346,7 +366,9 @@ export async function getOrdenCompra(req, res) {
         stock_minimo: stockMinimo,
         por_comprar: porComprar,
         costo_unitario: costo,
-        reposicion_cop: reposicionCop
+        reposicion_cop: reposicionCop,
+        unidades_por_paquete: parseFloat(ins.unidades_por_paquete) || 0,
+        nombre_paquete: ins.nombre_paquete || null
       });
     });
     
@@ -361,8 +383,20 @@ export async function getOrdenCompra(req, res) {
 }
 
 // POST /api/inventario/orden-compra/confirmar — Confirma la compra de los items seleccionados
+// Número visible de la orden: OC-000123
+export const numeroOrden = (id) => 'OC-' + String(id).padStart(6, '0');
+
+// '2026-12-09T05:00:00.000Z' -> '2026-12-09 05:00:00' (mismo formato que guarda la base, sirve en PG y SQLite)
+function fechaFiltro(v) {
+  const d = new Date(v);
+  if (!v || isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
 export async function confirmarOrdenCompra(req, res) {
   const { metodo_pago, moneda, tasa_cambio, items } = req.body;
+  const proveedorId = parseInt(req.body.proveedor_id) || null;
+  const notas = String(req.body.notas || '').trim().slice(0, 500) || null;
 
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'La orden no tiene items seleccionados.' });
@@ -378,9 +412,18 @@ export async function confirmarOrdenCompra(req, res) {
     let totalCop = 0;
     const procesados = [];
 
+    let ordenId = null;
+    let proveedorNombre = null;
     await db.transaction(async (tx) => {
       const openSession = await tx.query("SELECT id FROM sesiones_caja WHERE fecha_cierre IS NULL AND estado = 'Abierta' ORDER BY id DESC LIMIT 1");
       const sesion_caja_id = openSession.length > 0 ? openSession[0].id : null;
+
+      // Proveedor (opcional): se guarda también su nombre por si luego se cambia o se borra
+      if (proveedorId) {
+        const prov = await tx.query('SELECT nombre FROM proveedores WHERE id = $1', [proveedorId]);
+        if (prov.length === 0) throw Object.assign(new Error('El proveedor elegido no existe.'), { status: 400 });
+        proveedorNombre = prov[0].nombre;
+      }
 
       // 1. Validar y calcular los items seleccionados (sin escribir aún).
       for (const item of items) {
@@ -390,40 +433,47 @@ export async function confirmarOrdenCompra(req, res) {
 
         if (!insumoId || !cantidad || cantidad <= 0) continue;
 
-        const existing = await tx.query('SELECT id, nombre FROM insumos WHERE id = $1', [insumoId]);
+        const existing = await tx.query('SELECT id, nombre, unidades_por_paquete, nombre_paquete FROM insumos WHERE id = $1', [insumoId]);
         if (existing.length === 0) continue;
 
         const nombre = existing[0].nombre;
         const montoCop = cantidad * costo;
         totalCop += montoCop;
+        // Pedido por paquete: se guarda cuántas unidades traía el paquete en ese momento.
+        // `cantidad` sigue siendo en UNIDADES (lo que suma al inventario).
+        const upp = item.por_paquete ? parseFloat(existing[0].unidades_por_paquete) || 0 : 0;
 
-        procesados.push({ insumo_id: insumoId, nombre, cantidad, costo_unitario: costo, monto_cop: montoCop });
+        procesados.push({ insumo_id: insumoId, nombre, cantidad, costo_unitario: costo, monto_cop: montoCop,
+          unidades_por_paquete: upp > 0 ? upp : null, nombre_paquete: upp > 0 ? (existing[0].nombre_paquete || 'paquete') : null });
       }
 
       // 2. Cabecera de la orden de compra (historial).
       // La orden se crea SIN tocar el inventario: el stock se suma al "recibir".
-      const ordenSql = isPg
-        ? 'INSERT INTO ordenes_compra (metodo_pago, moneda, tasa_cambio, total_cop, sesion_caja_id, afecta_inventario, recibida) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id'
-        : 'INSERT INTO ordenes_compra (metodo_pago, moneda, tasa_cambio, total_cop, sesion_caja_id, afecta_inventario, recibida) VALUES ($1, $2, $3, $4, $5, $6, $7)';
-      const ordenRes = await tx.execute(ordenSql, [metodo_pago, monedaPago, tasa, totalCop, sesion_caja_id, false, false]);
-      const ordenId = ordenRes[0]?.id;
+      if (procesados.length === 0) throw Object.assign(new Error('La orden no tiene items válidos.'), { status: 400 });
+      const ordenSql = 'INSERT INTO ordenes_compra (metodo_pago, moneda, tasa_cambio, total_cop, sesion_caja_id, afecta_inventario, recibida, proveedor_id, proveedor_nombre, notas) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)'
+        + (isPg ? ' RETURNING id' : '');
+      const ordenRes = await tx.execute(ordenSql, [metodo_pago, monedaPago, tasa, totalCop, sesion_caja_id, false, false, proveedorId, proveedorNombre, notas]);
+      ordenId = ordenRes[0]?.id;
 
       // 3. Guardar los items de la orden.
       //    AQUÍ NO se registra plata ni stock: ambos se hacen al "recibir" la orden.
       for (const p of procesados) {
         await tx.execute(
-          'INSERT INTO ordenes_compra_items (orden_id, insumo_id, cantidad, costo_unitario, monto_cop) VALUES ($1, $2, $3, $4, $5)',
-          [ordenId, p.insumo_id, p.cantidad, p.costo_unitario, p.monto_cop]
+          'INSERT INTO ordenes_compra_items (orden_id, insumo_id, cantidad, costo_unitario, monto_cop, unidades_por_paquete, nombre_paquete) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [ordenId, p.insumo_id, p.cantidad, p.costo_unitario, p.monto_cop, p.unidades_por_paquete, p.nombre_paquete]
         );
       }
     });
 
     return res.json({
-      mensaje: 'Orden de compra registrada. La plata se descontará cuando la recibas.',
+      mensaje: `Orden ${numeroOrden(ordenId)} registrada. La plata se descontará cuando la recibas.`,
+      id: ordenId,
+      numero: numeroOrden(ordenId),
       total_cop: totalCop,
       items: procesados
     });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error al confirmar orden de compra:', error);
     return res.status(500).json({ error: 'Error al confirmar la orden de compra.', detalle: error.message });
   }
@@ -432,13 +482,29 @@ export async function confirmarOrdenCompra(req, res) {
 // GET /api/inventario/ordenes-compra — Historial de órdenes de compra
 export async function listarOrdenesCompra(req, res) {
   try {
+    // Filtros opcionales: ?desde=&hasta= (fechas ISO), ?proveedor_id=, ?estado=pendiente|recibida
+    const isPg = !!(process.env.DATABASE_URL || process.env.PGHOST);
+    const cond = [];
+    const params = [];
+    const desde = fechaFiltro(req.query.desde);
+    const hasta = fechaFiltro(req.query.hasta);
+    if (desde) { params.push(desde); cond.push(`oc.fecha >= $${params.length}`); }
+    if (hasta) { params.push(hasta); cond.push(`oc.fecha < $${params.length}`); }
+    const prov = parseInt(req.query.proveedor_id);
+    if (prov) { params.push(prov); cond.push(`oc.proveedor_id = $${params.length}`); }
+    if (req.query.estado === 'pendiente') cond.push(`(oc.recibida IS NULL OR oc.recibida = ${isPg ? 'FALSE' : '0'})`);
+    if (req.query.estado === 'recibida') cond.push(`oc.recibida = ${isPg ? 'TRUE' : '1'}`);
     const ordenes = await db.query(`
-      SELECT id, fecha, metodo_pago, moneda, tasa_cambio, total_cop, recibida
-      FROM ordenes_compra
-      ORDER BY id DESC
-      LIMIT 100
-    `);
-    return res.json(ordenes);
+      SELECT oc.id, oc.fecha, oc.metodo_pago, oc.moneda, oc.tasa_cambio, oc.total_cop, oc.recibida,
+        oc.proveedor_id, COALESCE(p.nombre, oc.proveedor_nombre) AS proveedor_nombre, oc.notas,
+        (SELECT COUNT(*) FROM ordenes_compra_items oci WHERE oci.orden_id = oc.id) AS num_items
+      FROM ordenes_compra oc
+      LEFT JOIN proveedores p ON p.id = oc.proveedor_id
+      ${cond.length ? 'WHERE ' + cond.join(' AND ') : ''}
+      ORDER BY oc.id DESC
+      LIMIT 200
+    `, params);
+    return res.json(ordenes.map(o => ({ ...o, numero: numeroOrden(o.id), num_items: parseInt(o.num_items) || 0 })));
   } catch (error) {
     console.error('Error al listar órdenes de compra:', error);
     return res.status(500).json({ error: 'Error al listar las órdenes de compra.' });
@@ -449,10 +515,14 @@ export async function listarOrdenesCompra(req, res) {
 export async function getOrdenCompraDetalle(req, res) {
   const { id } = req.params;
   try {
-    const orden = await db.query('SELECT * FROM ordenes_compra WHERE id = $1', [id]);
+    const orden = await db.query(`
+      SELECT oc.*, COALESCE(p.nombre, oc.proveedor_nombre) AS proveedor_nombre, p.telefono AS proveedor_telefono, p.nit AS proveedor_nit, p.contacto AS proveedor_contacto
+      FROM ordenes_compra oc LEFT JOIN proveedores p ON p.id = oc.proveedor_id
+      WHERE oc.id = $1`, [id]);
     if (orden.length === 0) return res.status(404).json({ error: 'Orden no encontrada.' });
+    orden[0].numero = numeroOrden(orden[0].id);
     const items = await db.query(`
-      SELECT oci.id AS item_id, oci.insumo_id, oci.cantidad, oci.cantidad_recibida, oci.costo_unitario, oci.monto_cop, i.nombre, i.unidad_medida
+      SELECT oci.id AS item_id, oci.insumo_id, oci.cantidad, oci.cantidad_recibida, oci.costo_unitario, oci.costo_real, oci.monto_cop, oci.unidades_por_paquete, oci.nombre_paquete, i.nombre, i.unidad_medida, i.costo_unitario AS costo_inventario
       FROM ordenes_compra_items oci
       JOIN insumos i ON oci.insumo_id = i.id
       WHERE oci.orden_id = $1
@@ -467,6 +537,10 @@ export async function getOrdenCompraDetalle(req, res) {
 
 // POST /api/inventario/ordenes-compra/:id/recibir — Registra lo que en verdad llegó
 // y suma esas cantidades al inventario.
+// items: [{ item_id, cantidad_recibida, monto_pagado_cop? }]
+// monto_pagado_cop (opcional) = lo que EN VERDAD se pagó por ese insumo, en pesos. Si viene,
+// el costo unitario nuevo es monto_pagado_cop ÷ cantidad_recibida: ese costo pasa al
+// inventario y la plata que se descuenta es lo pagado. Si no viene, se usa el costo de la orden.
 export async function recibirOrdenCompra(req, res) {
   const { id } = req.params;
   const { items } = req.body;
@@ -489,6 +563,7 @@ export async function recibirOrdenCompra(req, res) {
     const tasa = parseFloat(o.tasa_cambio) || 1;
     const monedaPago = o.moneda || 'COP';
     const metodoPago = o.metodo_pago;
+    const cambiosCosto = []; // insumos cuyo costo cambió con lo que en verdad se pagó
 
     await db.transaction(async (tx) => {
       const openSession = await tx.query("SELECT id FROM sesiones_caja WHERE fecha_cierre IS NULL AND estado = 'Abierta' ORDER BY id DESC LIMIT 1");
@@ -504,9 +579,19 @@ export async function recibirOrdenCompra(req, res) {
         if (item.length === 0) continue;
 
         const insumoId = item[0].insumo_id;
-        const costo = parseFloat(item[0].costo_unitario) || 0;
+        const costoOrden = parseFloat(item[0].costo_unitario) || 0;
         const nombre = item[0].nombre;
-        const montoCop = cantidadRecibida * costo;
+        const pagado = it.monto_pagado_cop === undefined || it.monto_pagado_cop === null || it.monto_pagado_cop === '' ? null : parseFloat(it.monto_pagado_cop);
+        if (pagado !== null && (!Number.isFinite(pagado) || pagado < 0)) {
+          throw Object.assign(new Error(`Lo pagado por ${nombre.trim()} debe ser un número mayor o igual a 0.`), { status: 400 });
+        }
+        const montoCop = pagado !== null ? pagado : cantidadRecibida * costoOrden;
+        const costo = montoCop / cantidadRecibida; // costo unitario real
+        const anterior = (await tx.query('SELECT costo_unitario FROM insumos WHERE id = $1', [insumoId]))[0];
+        const costoAnterior = parseFloat(anterior?.costo_unitario) || 0;
+        if (Math.abs(costo - costoAnterior) > 0.0001) {
+          cambiosCosto.push({ insumo_id: insumoId, nombre: nombre.trim(), costo_anterior: costoAnterior, costo_nuevo: costo });
+        }
         totalRecibidoCop += montoCop;
         const montoOriginal = monedaPago === 'COP' ? montoCop : montoCop / tasa;
 
@@ -516,13 +601,13 @@ export async function recibirOrdenCompra(req, res) {
           [cantidadRecibida, costo, insumoId]
         );
 
-        // Guardar la cantidad recibida en el item de la orden.
-        await tx.execute('UPDATE ordenes_compra_items SET cantidad_recibida = $1 WHERE id = $2', [cantidadRecibida, itemId]);
+        // Guardar la cantidad recibida y el costo real en el item de la orden.
+        await tx.execute('UPDATE ordenes_compra_items SET cantidad_recibida = $1, costo_real = $2 WHERE id = $3', [cantidadRecibida, costo, itemId]);
 
         // Descontar la plata por lo que en verdad llegó.
         await tx.execute(
           'INSERT INTO gastos (sesion_caja_id, orden_compra_id, categoria, descripcion, monto, moneda, tasa_cambio, monto_cop, metodo_pago) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
-          [sesion_caja_id, id, 'REPOSICION', `Reposición de ${cantidadRecibida} ${nombre}`, montoOriginal, monedaPago, tasa, montoCop, metodoPago]
+          [sesion_caja_id, id, 'REPOSICION', `Reposición de ${cantidadRecibida} ${nombre} (${numeroOrden(id)}${o.proveedor_nombre ? ', ' + o.proveedor_nombre : ''})`, montoOriginal, monedaPago, tasa, montoCop, metodoPago]
         );
       }
 
@@ -530,8 +615,9 @@ export async function recibirOrdenCompra(req, res) {
       await tx.execute('UPDATE ordenes_compra SET recibida = $1, total_cop = $2 WHERE id = $3', [true, totalRecibidoCop, id]);
     });
 
-    return res.json({ mensaje: 'Recepción guardada. Se sumó lo recibido al inventario y se descontó la plata.' });
+    return res.json({ mensaje: 'Recepción guardada. Se sumó lo recibido al inventario y se descontó la plata.', cambios_costo: cambiosCosto });
   } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
     console.error('Error al recibir orden de compra:', error);
     return res.status(500).json({ error: 'Error al recibir la orden de compra.', detalle: error.message });
   }

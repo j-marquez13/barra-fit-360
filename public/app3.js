@@ -531,6 +531,7 @@ checkApiHealth();
       renderInsumosTable(filtered);
     });
   }
+  document.getElementById('btn-exportar-insumos')?.addEventListener('click', exportarInsumosExcel);
   document.getElementById('btn-add-merma')?.addEventListener('click', showAddMermaModal);
   document.getElementById('btn-add-producto')?.addEventListener('click', showAddProductoModal);
   document.getElementById('btn-add-receta-base')?.addEventListener('click', () => showRecetaBaseModal());
@@ -590,12 +591,12 @@ checkApiHealth();
       mensualSelect.appendChild(opt);
       d.setMonth(d.getMonth() - 1);
     }
-    // Los mismos meses para el cierre de inventario mensual
+    // Cierre de inventario semanal: las últimas semanas (lunes a domingo)
     const invMes = document.getElementById('inv-mes');
-    if (invMes) invMes.innerHTML = mensualSelect.innerHTML;
+    if (invMes) invMes.innerHTML = opcionesSemanasInventario(12, lunesDe(localDateStr()));
   }
 
-  // Cierres (admin): pestañas Cierres de caja | Conteos de nevera | Inventario mensual
+  // Cierres (admin): pestañas Cierres de caja | Conteos de nevera | Inventario semanal
   document.querySelectorAll('[data-cierres-tab]').forEach(tab => {
     tab.addEventListener('click', () => {
       const destino = tab.dataset.cierresTab;
@@ -615,7 +616,7 @@ checkApiHealth();
 // NAVEGACIÓN SPA
 // ============================================
 function switchView(viewName) {
-  // Al salir de "Inventario del Mes" se bloquea: la próxima vez se pide otra vez la clave
+  // Al salir de "Inventario Semanal" se bloquea: la próxima vez se pide otra vez la clave
   if (STATE.currentView === 'inventario-mes' && viewName !== 'inventario-mes') bloquearInventarioCajero();
   STATE.currentView = viewName;
 
@@ -641,7 +642,7 @@ function switchView(viewName) {
     flujos: 'Flujos: Reposición y Ganancia',
     cierres: 'Historial de Cierres Diarios',
     usuarios: 'Usuarios y Permisos',
-    'inventario-mes': 'Inventario del Mes'
+    'inventario-mes': 'Inventario Semanal'
   };
   DOM.viewTitle.textContent = titles[viewName] || viewName;
 
@@ -1191,14 +1192,14 @@ async function addToCart(productId) {
 const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
 
       const baseHtml = prod.receta_base_id
-        ? `<div style="margin-bottom:10px; padding:10px 12px; background:rgba(0,242,254,0.06); border:1px solid rgba(0,242,254,0.25); border-radius:8px;">
+        ? `<div style="margin-bottom:10px; padding:10px 12px; background:rgba(100, 180, 196, 0.06); border:1px solid rgba(100, 180, 196, 0.25); border-radius:8px;">
             <span style="font-weight:600; font-size:0.85rem; color:var(--color-muted); display:block; margin-bottom:4px;">🧪 Receta base: <strong>${nombreBase}</strong> (descuenta stock)</span>
             ${lista(baseItems)}
           </div>`
         : '';
 
       const propiosHtml = ingredientes.length > 0
-        ? `<div style="margin-bottom:10px; padding:10px 12px; background:rgba(255,255,255,0.03); border:1px solid var(--border-color); border-radius:8px;">
+        ? `<div style="margin-bottom:10px; padding:10px 12px; background:rgba(16, 42, 52, 0.03); border:1px solid var(--border-color); border-radius:8px;">
             <span style="font-weight:600; font-size:0.85rem; color:var(--color-muted); display:block; margin-bottom:4px;">🍓 Ingredientes propios del producto</span>
             ${lista(ingredientes)}
           </div>`
@@ -2155,6 +2156,47 @@ let ordenCompraItems = [];
 let ordenSeleccionState = {}; // Selección del usuario (checkbox + cantidad) que se conserva al filtrar.
 
 // Estado efectivo de un insumo: lo que el usuario eligió, o el sugerido por defecto.
+// ============================================
+// COMPRA POR PAQUETE: un insumo puede comprarse en paquetes (ej. agua: 1 paquete = 16 und).
+// El inventario y el costo siguen en UNIDADES; en la orden de compra se pide y se recibe en
+// paquetes y el sistema convierte (paquetes × unidades del paquete).
+// ============================================
+function uppDe(obj) { return parseFloat(obj && obj.unidades_por_paquete) || 0; }
+function nombrePaq(obj, n = 2) {
+  const base = (obj && obj.nombre_paquete) || 'paquete';
+  if (n === 1) return base;
+  return /[aeiouáéíóú]$/i.test(base) ? base + 's' : base + 'es';
+}
+const fmtNumOrden = (v) => (parseFloat(v) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+// "2 paquetes (32 und)" o "32 und"
+function textoCantidadPaquete(unidades, obj) {
+  const upp = uppDe(obj);
+  const und = `${fmtNumOrden(unidades)} ${(obj && obj.unidad_medida) || 'und'}`;
+  if (!upp) return und;
+  const paq = unidades / upp;
+  return `${fmtNumOrden(paq)} ${nombrePaq(obj, paq)} (${und})`;
+}
+
+// Bloque del formulario de insumo para decir si se compra por paquete
+function htmlPaqueteInsumo(prefijo, ins = {}) {
+  const upp = uppDe(ins);
+  return `
+    <div class="form-group" style="margin-top:10px; padding:12px; background:rgba(29, 130, 153, 0.06); border:1px solid rgba(29, 130, 153, 0.25); border-radius:8px;">
+      <label style="margin-bottom:6px;"><strong>📦 Se compra por paquete</strong> <span class="text-muted" style="font-weight:normal;">(opcional — ej. agua: 1 paquete = 16 unidades)</span></label>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+        <div><label style="font-size:0.8rem;">Unidades que trae</label><input type="number" step="any" min="0" id="${prefijo}-upp" value="${upp || ''}" placeholder="Vacío = por unidad"></div>
+        <div><label style="font-size:0.8rem;">Se llama</label><input type="text" id="${prefijo}-nombre-paq" value="${escHtml(ins.nombre_paquete || '')}" placeholder="paquete, caja, bulto…" maxlength="30"></div>
+      </div>
+      <small class="text-muted">El inventario sigue en unidades. En la orden de compra pides y recibes en paquetes y el sistema hace la conversión.</small>
+    </div>`;
+}
+function leerPaqueteInsumo(prefijo) {
+  return {
+    unidades_por_paquete: parseFloat(document.getElementById(`${prefijo}-upp`)?.value) || 0,
+    nombre_paquete: (document.getElementById(`${prefijo}-nombre-paq`)?.value || '').trim()
+  };
+}
+
 function estadoOrdenItem(item) {
   const st = ordenSeleccionState[String(item.id)];
   return st || { checked: (item.por_comprar > 0), qty: '' };
@@ -2180,6 +2222,7 @@ window.loadOrdenCompra = async function() {
     ordenCompraItems = data.items || [];
     ordenSeleccionState = {}; // Reinicia la selección al cargar una orden nueva.
     renderOrdenCompraTable();
+    await cargarProveedoresOC();
     loadHistorialCompras();
   } catch (err) {
     console.error('Error cargando orden de compra:', err);
@@ -2197,12 +2240,16 @@ function renderOrdenCompraTable() {
   tbody.querySelectorAll('tr').forEach(guardarEstadoFila);
 
   const searchTerm = (document.getElementById('search-orden-input')?.value || '').toLowerCase().trim();
-  const itemsFiltrados = searchTerm
-    ? ordenCompraItems.filter(i => (i.nombre || '').toLowerCase().includes(searchTerm))
-    : ordenCompraItems;
+  const soloFaltantes = !!document.getElementById('orden-solo-faltantes')?.checked;
+  const soloMarcados = !!document.getElementById('orden-solo-marcados')?.checked;
+  const hayFiltro = searchTerm || soloFaltantes || soloMarcados;
+  const itemsFiltrados = ordenCompraItems.filter(i =>
+    (!searchTerm || (i.nombre || '').toLowerCase().includes(searchTerm)) &&
+    (!soloFaltantes || i.por_comprar > 0) &&
+    (!soloMarcados || estadoOrdenItem(i).checked));
 
   if (itemsFiltrados.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="loading-cell">' + (searchTerm ? 'Sin resultados para "' + searchTerm + '".' : 'No hay insumos registrados.') + '</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="loading-cell">' + (hayFiltro ? 'Ningún insumo cumple el filtro.' : 'No hay insumos registrados.') + '</td></tr>';
     if (chkTodos) chkTodos.checked = false;
     updateOrdenTotal();
     return;
@@ -2212,24 +2259,31 @@ function renderOrdenCompraTable() {
     const sugerido = item.por_comprar;
     const sugeridoTxt = sugerido > 0 ? ('+' + sugerido) : String(sugerido);
     const sugeridoColor = sugerido > 0 ? 'var(--warning)' : (sugerido < 0 ? 'var(--success)' : 'var(--color-muted)');
-    const ph = sugerido > 0 ? sugerido : '';
+    // Por paquete: la cantidad se escribe en paquetes (se sugieren los paquetes completos que hacen falta)
+    const upp = uppDe(item);
+    const ph = sugerido > 0 ? (upp ? Math.ceil(sugerido / upp) : sugerido) : '';
+    const sugeridoPaq = upp && sugerido > 0 ? `<div class="text-muted" style="font-size:0.75rem; font-weight:normal;">≈ ${fmtNumOrden(Math.ceil(sugerido / upp))} ${nombrePaq(item, Math.ceil(sugerido / upp))}</div>` : '';
     const sel = estadoOrdenItem(item);
     const checked = sel.checked;
     const qtyVal = sel.qty || '';
-    return `<tr>
+    const costoTxt = `$${item.costo_unitario.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}`;
+    return `<tr class="${checked ? 'oc-fila-sel' : ''}">
       <td><input type="checkbox" class="chk-orden-item" data-id="${item.id}" ${checked ? 'checked' : ''}></td>
-      <td><strong>${item.nombre}</strong></td>
+      <td><strong>${item.nombre}</strong>${upp ? `<div class="text-muted" style="font-size:0.75rem;">📦 ${nombrePaq(item, 1)} de ${fmtNumOrden(upp)} ${item.unidad_medida}</div>` : ''}</td>
       <td>${item.stock_actual} ${item.unidad_medida}</td>
       <td>${item.stock_fijo} ${item.unidad_medida}</td>
-      <td style="color:${sugeridoColor}; font-weight:bold;">${sugeridoTxt} ${item.unidad_medida}</td>
-      <td><input type="number" class="orden-qty" data-id="${item.id}" value="${qtyVal}" min="0" step="any" placeholder="${ph}" style="width:100px; background:rgba(0,0,0,0.25); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);"></td>
-      <td>$${item.costo_unitario.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</td>
+      <td style="color:${sugeridoColor}; font-weight:bold;">${sugeridoTxt} ${item.unidad_medida}${sugeridoPaq}</td>
+      <td><input type="number" class="orden-qty" data-id="${item.id}" value="${qtyVal}" min="0" step="any" placeholder="${ph}" style="width:100px; background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);">
+        ${upp ? `<div class="text-muted orden-qty-und" style="font-size:0.75rem;">${nombrePaq(item)}</div>` : ''}</td>
+      <td>${costoTxt}${upp ? `<div class="text-muted" style="font-size:0.75rem;">$${fmtNumOrden(item.costo_unitario * upp)} el ${nombrePaq(item, 1)}</div>` : ''}</td>
       <td class="orden-item-total" style="font-weight:bold; color:var(--success);">$0</td>
     </tr>`;
   }).join('');
 
   tbody.querySelectorAll('.chk-orden-item').forEach(chk => chk.addEventListener('change', (e) => {
-    guardarEstadoFila(e.target.closest('tr'));
+    const tr = e.target.closest('tr');
+    tr.classList.toggle('oc-fila-sel', e.target.checked);
+    guardarEstadoFila(tr);
     updateOrdenTotal();
   }));
   tbody.querySelectorAll('.orden-qty').forEach(inp => inp.addEventListener('input', (e) => {
@@ -2240,7 +2294,7 @@ function renderOrdenCompraTable() {
   if (chkTodos) {
     chkTodos.checked = false;
     chkTodos.onchange = () => {
-      tbody.querySelectorAll('.chk-orden-item').forEach(c => c.checked = chkTodos.checked);
+      tbody.querySelectorAll('.chk-orden-item').forEach(c => { c.checked = chkTodos.checked; c.closest('tr').classList.toggle('oc-fila-sel', c.checked); });
       tbody.querySelectorAll('tr').forEach(guardarEstadoFila);
       updateOrdenTotal();
     };
@@ -2253,15 +2307,19 @@ function updateOrdenTotal() {
   const tbody = document.getElementById('tbody-orden');
   const valTotal = document.getElementById('val-total-orden');
   let total = 0;
+  let numItems = 0;
 
   // Calcula el total sobre TODA la selección (incluye items ocultos por el filtro).
   ordenCompraItems.forEach(item => {
     const st = estadoOrdenItem(item);
     if (!st.checked) return;
-    const cantidad = parseFloat(st.qty) || 0;
+    const cantidad = (parseFloat(st.qty) || 0) * (uppDe(item) || 1);
     if (cantidad <= 0) return;
+    numItems++;
     total += cantidad * (parseFloat(item.costo_unitario) || 0);
   });
+  const resumenItems = document.getElementById('orden-resumen-items');
+  if (resumenItems) resumenItems.textContent = String(numItems);
 
   // Refresca la celda de subtotal de cada fila visible.
   if (tbody) {
@@ -2271,8 +2329,11 @@ function updateOrdenTotal() {
       if (!chk || !qty) return;
       const item = ordenCompraItems.find(o => String(o.id) === chk.dataset.id);
       if (!item) return;
-      const cantidad = parseFloat(qty.value) || 0;
+      const upp = uppDe(item);
+      const cantidad = (parseFloat(qty.value) || 0) * (upp || 1);
       const subtotal = cantidad * (parseFloat(item.costo_unitario) || 0);
+      const und = tr.querySelector('.orden-qty-und');
+      if (und) und.textContent = cantidad > 0 ? `${nombrePaq(item)} = ${fmtNumOrden(cantidad)} ${item.unidad_medida}` : nombrePaq(item);
       const cell = tr.querySelector('.orden-item-total');
       if (cell) cell.textContent = '$' + subtotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 });
     });
@@ -2288,9 +2349,11 @@ function getOrdenSeleccion() {
   ordenCompraItems.forEach(item => {
     const st = estadoOrdenItem(item);
     if (!st.checked) return;
-    const cantidad = parseFloat(st.qty) || 0;
+    const upp = uppDe(item);
+    // Siempre se manda en UNIDADES (lo que suma al inventario); por_paquete guarda el paquete en la orden
+    const cantidad = (parseFloat(st.qty) || 0) * (upp || 1);
     if (cantidad <= 0) return;
-    items.push({ insumo_id: item.id, cantidad, costo_unitario: parseFloat(item.costo_unitario) || 0 });
+    items.push({ insumo_id: item.id, cantidad, costo_unitario: parseFloat(item.costo_unitario) || 0, por_paquete: upp > 0 });
   });
   return items;
 }
@@ -2305,13 +2368,16 @@ window.confirmarOrdenCompra = async function() {
   const metodo_pago = document.getElementById('orden-metodo').value;
   const moneda = document.getElementById('orden-moneda').value;
   const tasa_cambio = document.getElementById('orden-tasa').value || '1';
+  const proveedor_id = document.getElementById('orden-proveedor')?.value || '';
+  const notas = (document.getElementById('orden-notas')?.value || '').trim();
+  const proveedor = proveedoresOC.find(p => String(p.id) === String(proveedor_id));
   const total = updateOrdenTotal();
 
   const lista = items.map(it => {
     const ins = ordenCompraItems.find(o => o.id === it.insumo_id);
     const nombre = ins ? ins.nombre : ('Insumo #' + it.insumo_id);
     const subtotal = it.cantidad * it.costo_unitario;
-    return `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>${nombre} × ${it.cantidad}</span><strong>$${subtotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</strong></div>`;
+    return `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>${nombre} × ${ins ? textoCantidadPaquete(it.cantidad, ins) : it.cantidad}</span><strong>$${subtotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</strong></div>`;
   }).join('');
 
   openGenericModal('Confirmar Compra', `
@@ -2320,7 +2386,8 @@ window.confirmarOrdenCompra = async function() {
     <div style="display:flex; justify-content:space-between; border-top:1px solid var(--border-glass); padding-top:10px; margin-top:10px; font-size:1.15em; font-weight:800;">
       <span>Total</span><span style="color:var(--success);">$${total.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
     </div>
-    <div class="text-muted" style="margin-top:8px; font-size:0.8rem;">Pago: ${metodo_pago} (${moneda})</div>
+    <div class="text-muted" style="margin-top:8px; font-size:0.8rem;">Proveedor: <strong>${proveedor ? escHtml(proveedor.nombre) : 'sin proveedor'}</strong> · Pago: ${metodo_pago} (${moneda})</div>
+    ${notas ? `<div class="text-muted" style="margin-top:4px; font-size:0.8rem;">Notas: ${escHtml(notas)}</div>` : ''}
   `, async () => {
     const btn = DOM.btnSubmitGeneric;
     btn.disabled = true;
@@ -2330,14 +2397,18 @@ window.confirmarOrdenCompra = async function() {
       const res = await fetch('/api/inventario/orden-compra/confirmar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ metodo_pago, moneda, tasa_cambio, items })
+        body: JSON.stringify({ metodo_pago, moneda, tasa_cambio, items, proveedor_id: proveedor_id || null, notas })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Error al confirmar la compra');
       closeGenericModal();
       showToast(data.mensaje || 'Orden de compra registrada correctamente.', 'success');
+      const notasInp = document.getElementById('orden-notas');
+      if (notasInp) notasInp.value = '';
       await loadOrdenCompra();
       await loadInventarioData();
+      // Queda lista para imprimir o mandar al proveedor
+      if (data.id) verDetalleOrdenCompra(data.id);
     } catch (e) {
       alert('Error: ' + e.message);
       btn.disabled = false;
@@ -2350,57 +2421,372 @@ window.confirmarOrdenCompra = async function() {
 window.loadHistorialCompras = async function() {
   const tbody = document.getElementById('tbody-historial-compras');
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="6" class="loading-cell">Cargando historial...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8" class="loading-cell">Cargando historial...</td></tr>';
+  const resumen = document.getElementById('oc-hist-resumen');
   try {
-    const res = await fetch('/api/inventario/ordenes-compra');
+    // Filtros (las fechas van como inicio/fin del día LOCAL, en ISO)
+    const q = new URLSearchParams();
+    const estado = document.getElementById('oc-hist-estado')?.value;
+    const prov = document.getElementById('oc-hist-proveedor')?.value;
+    const desde = document.getElementById('oc-hist-desde')?.value;
+    const hasta = document.getElementById('oc-hist-hasta')?.value;
+    if (estado) q.set('estado', estado);
+    if (prov) q.set('proveedor_id', prov);
+    if (desde) q.set('desde', new Date(desde + 'T00:00:00').toISOString());
+    if (hasta) { const h = new Date(hasta + 'T00:00:00'); h.setDate(h.getDate() + 1); q.set('hasta', h.toISOString()); }
+    const res = await fetch('/api/inventario/ordenes-compra' + (q.toString() ? '?' + q : ''));
     if (!res.ok) throw new Error('Error al cargar el historial');
     const ordenes = await res.json();
     if (ordenes.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="loading-cell">No hay órdenes de compra registradas.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="8" class="loading-cell">${q.toString() ? 'No hay órdenes con esos filtros.' : 'No hay órdenes de compra registradas.'}</td></tr>`;
+      if (resumen) resumen.textContent = '';
       return;
     }
+    let totalLista = 0, pendientes = 0;
     tbody.innerHTML = ordenes.map(o => {
-      const fecha = o.fecha ? new Date(o.fecha).toLocaleString() : '—';
-      const r = o.recibida;
-      const recibida = r === true || r === 1 || r === '1' || r === 't' || r === 'true' || r === 'TRUE';
-      const estado = recibida
+      const fecha = o.fecha ? new Date(o.fecha).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+      const hora = o.fecha ? new Date(o.fecha).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+      const recibida = ordenRecibida(o);
+      if (!recibida) pendientes++;
+      totalLista += parseFloat(o.total_cop) || 0;
+      const estadoHtml = recibida
         ? '<span class="status-pill status-ok">Recibida</span>'
         : '<span class="status-pill status-warn">Pendiente</span>';
-      const btnRecibir = recibida ? '' : `<button class="table-btn btn-restock" onclick="recibirOrdenCompra(${o.id})" style="margin-left:6px;">Recibir</button>`;
+      const btnRecibir = recibida ? '' : `<button class="table-btn btn-restock" onclick="recibirOrdenCompra(${o.id})">Recibir</button>`;
       return `<tr>
-        <td>${fecha}</td>
-        <td>${o.metodo_pago}</td>
-        <td>${o.moneda}</td>
-        <td class="font-outfit" style="color:var(--success);">$${(parseFloat(o.total_cop) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</td>
-        <td>${estado}</td>
+        <td><span class="oc-num">${o.numero || numeroOrdenOC(o.id)}</span></td>
+        <td>${fecha}<div class="text-muted" style="font-size:0.75rem;">${hora}</div></td>
+        <td>${o.proveedor_nombre ? escHtml(o.proveedor_nombre) : '<span class="text-muted">—</span>'}${o.notas ? `<div class="text-muted" style="font-size:0.75rem; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escHtml(o.notas)}">📝 ${escHtml(o.notas)}</div>` : ''}</td>
+        <td>${o.num_items || 0}</td>
+        <td>${escHtml(o.metodo_pago)}<div class="text-muted" style="font-size:0.75rem;">${escHtml(o.moneda)}</div></td>
+        <td class="font-outfit" style="color:var(--success); text-align:right; font-weight:700;">$${fmtNumOrden(o.total_cop)}</td>
+        <td>${estadoHtml}</td>
         <td style="text-align:right; white-space:nowrap;">
-          <button class="table-btn btn-edit" onclick="verDetalleOrdenCompra(${o.id})">Ver</button>
+          <button class="table-btn btn-edit" onclick="verDetalleOrdenCompra(${o.id})" title="Ver detalle">Ver</button>
+          <button class="table-btn" onclick="imprimirOrdenCompra(${o.id})" title="Imprimir o guardar en PDF">🖨️</button>
           ${btnRecibir}
-          <button class="table-btn btn-danger" onclick="borrarOrdenCompra(${o.id})" style="background:var(--danger); color:#fff; border:none; margin-left:6px;">Borrar</button>
+          <button class="table-btn btn-danger" onclick="borrarOrdenCompra(${o.id})" style="background:var(--danger); color:#fff; border:none;" title="Borrar">🗑️</button>
         </td>
       </tr>`;
     }).join('');
+    if (resumen) resumen.textContent = `${ordenes.length} orden${ordenes.length === 1 ? '' : 'es'} · ${pendientes} pendiente${pendientes === 1 ? '' : 's'} por recibir · Total $${fmtNumOrden(totalLista)}${ordenes.length >= 200 ? ' (se muestran las 200 más recientes: usa las fechas para ver más atrás)' : ''}`;
     window.filtrarTabla('search-historial-input', 'tbody-historial-compras');
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="6" class="loading-cell" style="color:var(--danger);">Error al cargar el historial.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="loading-cell" style="color:var(--danger);">Error al cargar el historial.</td></tr>';
+    if (resumen) resumen.textContent = '';
   }
 };
 
+// ============================================
+// PROVEEDORES
+// ============================================
+let proveedoresOC = [];
+
+window.cargarProveedoresOC = async function() {
+  try {
+    const res = await fetch('/api/inventario/proveedores');
+    if (!res.ok) return;
+    proveedoresOC = await res.json();
+  } catch (e) { return; }
+  const opciones = proveedoresOC.map(p => `<option value="${p.id}">${escHtml(p.nombre)}</option>`).join('');
+  const selOrden = document.getElementById('orden-proveedor');
+  if (selOrden) {
+    const actual = selOrden.value;
+    selOrden.innerHTML = '<option value="">— Sin proveedor —</option>' + opciones;
+    if (proveedoresOC.some(p => String(p.id) === actual)) selOrden.value = actual;
+  }
+  const selHist = document.getElementById('oc-hist-proveedor');
+  if (selHist) {
+    const actual = selHist.value;
+    selHist.innerHTML = '<option value="">Todos los proveedores</option>' + opciones;
+    if (proveedoresOC.some(p => String(p.id) === actual)) selHist.value = actual;
+  }
+};
+
+window.gestionarProveedores = async function(editarId = null) {
+  await cargarProveedoresOC();
+  const ed = editarId ? proveedoresOC.find(p => p.id === editarId) : null;
+  const lista = proveedoresOC.length
+    ? proveedoresOC.map(p => `
+        <div class="prov-item">
+          <div class="prov-info">
+            <strong>${escHtml(p.nombre)}</strong>
+            <small>${[p.nit ? 'NIT ' + escHtml(p.nit) : '', p.telefono ? '📞 ' + escHtml(p.telefono) : '', p.contacto ? escHtml(p.contacto) : ''].filter(Boolean).join(' · ') || 'Sin datos de contacto'}${p.num_ordenes ? ` · ${p.num_ordenes} orden${p.num_ordenes === 1 ? '' : 'es'}` : ''}</small>
+          </div>
+          <button class="table-btn btn-edit" onclick="gestionarProveedores(${p.id})">Editar</button>
+          <button class="table-btn" onclick="borrarProveedorOC(${p.id})" style="background:var(--danger); color:#fff; border:none;">Borrar</button>
+        </div>`).join('')
+    : '<div class="text-muted" style="padding:14px; text-align:center;">Aún no tienes proveedores. Agrega el primero abajo.</div>';
+  const v = (k) => ed && ed[k] ? escHtml(ed[k]) : '';
+  openGenericModal('Proveedores', `
+    <div class="prov-lista">${lista}</div>
+    <h4 style="margin:0 0 10px;">${ed ? `Editar: ${escHtml(ed.nombre)}` : '➕ Nuevo proveedor'}</h4>
+    <div class="form-group"><label>Nombre *</label><input type="text" id="prov-nombre" maxlength="120" value="${v('nombre')}" placeholder="Ej: Frutas Don José"></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div class="form-group"><label>Teléfono / WhatsApp</label><input type="tel" id="prov-telefono" maxlength="40" value="${v('telefono')}" placeholder="Ej: 3001234567"></div>
+      <div class="form-group"><label>NIT / Cédula</label><input type="text" id="prov-nit" maxlength="40" value="${v('nit')}"></div>
+    </div>
+    <div class="form-group"><label>Persona de contacto</label><input type="text" id="prov-contacto" maxlength="120" value="${v('contacto')}"></div>
+    <div class="form-group"><label>Notas</label><input type="text" id="prov-notas" maxlength="500" value="${v('notas')}" placeholder="Ej: entrega martes y viernes"></div>
+    ${ed ? '<button class="action-btn secondary" type="button" onclick="gestionarProveedores()" style="margin-top:4px;">Cancelar edición</button>' : ''}
+  `, async () => {
+    const payload = {
+      nombre: document.getElementById('prov-nombre').value,
+      telefono: document.getElementById('prov-telefono').value,
+      nit: document.getElementById('prov-nit').value,
+      contacto: document.getElementById('prov-contacto').value,
+      notas: document.getElementById('prov-notas').value
+    };
+    if (!payload.nombre.trim()) { showToast('Escribe el nombre del proveedor.', 'warning'); return; }
+    try {
+      const res = await fetch(ed ? `/api/inventario/proveedores/${ed.id}` : '/api/inventario/proveedores', {
+        method: ed ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo guardar');
+      showToast(data.mensaje || 'Proveedor guardado.', 'success');
+      // Si se creó uno nuevo, queda elegido en la orden
+      if (!ed && data.proveedor) {
+        await cargarProveedoresOC();
+        const sel = document.getElementById('orden-proveedor');
+        if (sel) sel.value = String(data.proveedor.id);
+      }
+      gestionarProveedores();
+    } catch (e) {
+      showToast(e.message, 'danger');
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = `<i data-lucide="save"></i> ${ed ? 'Guardar cambios' : 'Agregar proveedor'}`;
+  lucide.createIcons();
+};
+
+window.borrarProveedorOC = async function(id) {
+  const p = proveedoresOC.find(x => x.id === id);
+  if (!p || !confirm(`¿Borrar el proveedor "${p.nombre}"?${p.num_ordenes ? ' Sus órdenes anteriores conservan el nombre.' : ''}`)) return;
+  try {
+    const res = await fetch(`/api/inventario/proveedores/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'No se pudo borrar');
+    showToast('Proveedor borrado.', 'success');
+    gestionarProveedores();
+  } catch (e) {
+    showToast(e.message, 'danger');
+  }
+};
+
+// ============================================
+// DOCUMENTO DE LA ORDEN: ver, imprimir / PDF y WhatsApp
+// ============================================
+const NEGOCIO_OC = 'Barra Fit 360';
+const numeroOrdenOC = (id) => 'OC-' + String(id).padStart(6, '0');
+function ordenRecibida(o) {
+  const r = o && o.recibida;
+  return r === true || r === 1 || r === '1' || r === 't' || r === 'true' || r === 'TRUE';
+}
+// Cada renglón de la orden ya calculado (recibida: lo que llegó y lo que se pagó; si no, lo pedido)
+function lineasOrdenOC(items) {
+  return (items || []).map(it => {
+    const recibido = it.cantidad_recibida !== null && it.cantidad_recibida !== undefined && it.costo_real !== null && it.costo_real !== undefined;
+    const cant = recibido ? parseFloat(it.cantidad_recibida) : parseFloat(it.cantidad);
+    const costo = recibido ? parseFloat(it.costo_real) : parseFloat(it.costo_unitario);
+    return {
+      ...it, recibido, cant, costo, monto: recibido ? cant * costo : parseFloat(it.monto_cop) || cant * costo,
+      cantTxt: textoCantidadPaquete(cant, it),
+      cambioCosto: recibido && Math.abs(parseFloat(it.costo_real) - parseFloat(it.costo_unitario)) > 0.0001,
+      difCant: recibido && Math.abs(parseFloat(it.cantidad_recibida) - parseFloat(it.cantidad)) > 0.0001
+    };
+  });
+}
+async function traerOrdenOC(id) {
+  const res = await fetch('/api/inventario/ordenes-compra/' + id);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Error al obtener la orden');
+  data.orden.numero = data.orden.numero || numeroOrdenOC(data.orden.id);
+  return data;
+}
+
 window.verDetalleOrdenCompra = async function(id) {
   try {
-    const res = await fetch('/api/inventario/ordenes-compra/' + id);
-    if (!res.ok) throw new Error('Error al obtener la orden');
-    const data = await res.json();
-    const o = data.orden;
-    const items = data.items || [];
-    const lista = items.map(it => `<div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>${it.nombre} × ${it.cantidad} ${it.unidad_medida || ''}</span><strong>$${(parseFloat(it.monto_cop) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</strong></div>`).join('');
-    openGenericModal('Detalle de Compra', `
-      <div class="text-muted" style="margin-bottom:10px;">${o.fecha ? new Date(o.fecha).toLocaleString() : ''} — ${o.metodo_pago} (${o.moneda})</div>
-      <div style="max-height:240px; overflow-y:auto;">${lista}</div>
-      <div style="display:flex; justify-content:space-between; border-top:1px solid var(--border-glass); padding-top:10px; margin-top:10px; font-size:1.1em; font-weight:800;"><span>Total</span><span style="color:var(--success);">$${(parseFloat(o.total_cop) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
-    `);
+    const { orden: o, items } = await traerOrdenOC(id);
+    const lineas = lineasOrdenOC(items);
+    const recibida = ordenRecibida(o);
+    const filas = lineas.map((l, i) => `
+      <tr>
+        <td class="text-muted">${i + 1}</td>
+        <td><strong>${escHtml(l.nombre)}</strong>
+          ${l.difCant ? `<div class="text-muted" style="font-size:0.75rem;">Pedido: ${textoCantidadPaquete(l.cantidad, l)}</div>` : ''}
+          ${l.cambioCosto ? `<div class="text-muted" style="font-size:0.75rem;">Costo c/u: pedido $${fmtNumOrden(l.costo_unitario)} → pagado <span style="color:${l.costo_real > l.costo_unitario ? 'var(--danger)' : 'var(--success)'};">$${fmtNumOrden(l.costo_real)}</span></div>` : ''}</td>
+        <td>${l.cantTxt}</td>
+        <td class="num">$${fmtNumOrden(l.costo)}</td>
+        <td class="num"><strong>$${fmtNumOrden(l.monto)}</strong></td>
+      </tr>`).join('');
+    openGenericModal(`Orden de Compra ${o.numero}`, `
+      <div class="oc-doc-cab">
+        <div><div class="k">Fecha</div>${o.fecha ? new Date(o.fecha).toLocaleString() : '—'}</div>
+        <div><div class="k">Estado</div>${recibida ? '<span class="status-pill status-ok">Recibida</span>' : '<span class="status-pill status-warn">Pendiente por recibir</span>'}</div>
+        <div><div class="k">Proveedor</div>${o.proveedor_nombre ? `<strong>${escHtml(o.proveedor_nombre)}</strong>${o.proveedor_telefono ? `<div class="text-muted">📞 ${escHtml(o.proveedor_telefono)}</div>` : ''}` : '<span class="text-muted">Sin proveedor</span>'}</div>
+        <div><div class="k">Pago</div>${escHtml(o.metodo_pago)} (${escHtml(o.moneda)})</div>
+      </div>
+      <div style="max-height:280px; overflow-y:auto;">
+        <table class="oc-doc-tabla">
+          <thead><tr><th>#</th><th>Insumo</th><th>Cantidad</th><th class="num">Valor unit.</th><th class="num">Subtotal</th></tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      <div style="display:flex; justify-content:space-between; border-top:1px solid var(--border-glass); padding-top:10px; margin-top:10px; font-size:1.15em; font-weight:800;">
+        <span>Total${recibida ? ' pagado' : ''}</span><span style="color:var(--success);">$${fmtNumOrden(o.total_cop)}</span>
+      </div>
+      ${o.notas ? `<div style="margin-top:10px; padding:8px 10px; border-radius:8px; background:rgba(16, 42, 52, 0.04); font-size:0.85rem;">📝 ${escHtml(o.notas)}</div>` : ''}
+      <div class="oc-acciones">
+        <button class="action-btn secondary" type="button" onclick="enviarOrdenWhatsApp(${o.id})"><i data-lucide="message-circle"></i> Enviar por WhatsApp</button>
+        ${recibida ? '' : `<button class="action-btn secondary" type="button" onclick="closeGenericModal(); recibirOrdenCompra(${o.id})"><i data-lucide="package-check"></i> Recibir mercancía</button>`}
+      </div>
+    `, () => imprimirOrdenCompra(o.id));
+    DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="printer"></i> Imprimir / PDF';
+    lucide.createIcons();
   } catch (e) {
     alert('Error: ' + e.message);
+  }
+};
+
+// Documento formal (fondo blanco) para imprimir o guardar como PDF desde el diálogo de impresión
+function htmlDocumentoOrden(o, items) {
+  const lineas = lineasOrdenOC(items);
+  const recibida = ordenRecibida(o);
+  const dinero = (v) => '$ ' + (parseFloat(v) || 0).toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const fecha = o.fecha ? new Date(o.fecha) : new Date();
+  const filas = lineas.map((l, i) => `
+    <tr>
+      <td class="c">${i + 1}</td>
+      <td>${escHtml(l.nombre)}${l.difCant ? `<div class="sub">Pedido: ${textoCantidadPaquete(l.cantidad, l)}</div>` : ''}</td>
+      <td>${l.cantTxt}</td>
+      <td class="r">${dinero(l.costo)}</td>
+      <td class="r">${dinero(l.monto)}</td>
+    </tr>`).join('');
+  const dato = (k, v) => v ? `<div><span class="k">${k}</span> ${escHtml(v)}</div>` : '';
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${o.numero} — ${NEGOCIO_OC}</title>
+<style>
+  @page { size: letter; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; color: #1f2937; margin: 0; font-size: 12.5px; }
+  .cab { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #1d8299; padding-bottom: 14px; margin-bottom: 18px; }
+  .marca { display: flex; align-items: center; gap: 12px; }
+  .marca img { width: 60px; height: 60px; border-radius: 0; }
+  .marca h1 { margin: 0; font-size: 22px; letter-spacing: 0.5px; }
+  .marca .lema { color: #6b7280; font-size: 11px; }
+  .marca h1 { color: #111827; }
+  .doc { text-align: right; }
+  .doc h2 { margin: 0; font-size: 18px; color: #1d8299; letter-spacing: 1px; }
+  .doc .n { font-size: 16px; font-weight: 700; margin-top: 2px; }
+  .doc .f { color: #6b7280; margin-top: 2px; }
+  .estado { display: inline-block; margin-top: 6px; padding: 2px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; ${recibida ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;'} }
+  .cajas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+  .caja { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 12px; line-height: 1.6; }
+  .caja h3 { margin: 0 0 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #6b7280; }
+  .caja .nom { font-size: 14px; font-weight: 700; }
+  .k { color: #6b7280; }
+  table { width: 100%; border-collapse: collapse; }
+  thead th { background: #f3f4f6; text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: #4b5563; padding: 8px; border-bottom: 2px solid #e5e7eb; }
+  tbody td { padding: 8px; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+  tbody tr:nth-child(even) td { background: #fafafa; }
+  .c { text-align: center; width: 32px; color: #9ca3af; }
+  .r { text-align: right; white-space: nowrap; }
+  th.r { text-align: right; }
+  .sub { color: #9ca3af; font-size: 10.5px; }
+  .totales { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .totales table { width: 260px; }
+  .totales td { border: none; padding: 5px 8px; background: none !important; }
+  .totales .t td { font-size: 16px; font-weight: 800; border-top: 2px solid #1f2937; color: #111827; }
+  .notas { margin-top: 18px; border-left: 3px solid #1d8299; background: #f5f5ff; padding: 8px 12px; border-radius: 4px; }
+  .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; margin-top: 60px; }
+  .firmas div { border-top: 1px solid #9ca3af; padding-top: 6px; text-align: center; color: #6b7280; font-size: 11px; }
+  .pie { margin-top: 30px; text-align: center; color: #9ca3af; font-size: 10px; }
+</style></head><body>
+  <div class="cab">
+    <div class="marca">
+      <img src="${location.origin}/icons/icon-192.png" alt="">
+      <div><h1>${NEGOCIO_OC}</h1><div class="lema">Orden de compra a proveedor</div></div>
+    </div>
+    <div class="doc">
+      <h2>ORDEN DE COMPRA</h2>
+      <div class="n">${o.numero}</div>
+      <div class="f">${fecha.toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })} · ${fecha.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</div>
+      <span class="estado">${recibida ? 'RECIBIDA' : 'PENDIENTE POR RECIBIR'}</span>
+    </div>
+  </div>
+  <div class="cajas">
+    <div class="caja">
+      <h3>Proveedor</h3>
+      ${o.proveedor_nombre ? `<div class="nom">${escHtml(o.proveedor_nombre)}</div>${dato('NIT/C.C.:', o.proveedor_nit)}${dato('Teléfono:', o.proveedor_telefono)}${dato('Contacto:', o.proveedor_contacto)}` : '<div class="k">Sin proveedor asignado</div>'}
+    </div>
+    <div class="caja">
+      <h3>Condiciones</h3>
+      ${dato('Forma de pago:', o.metodo_pago)}
+      ${dato('Moneda:', o.moneda)}
+      ${o.moneda && o.moneda !== 'COP' ? dato('Tasa de cambio:', String(parseFloat(o.tasa_cambio) || 1)) : ''}
+      ${dato('Insumos:', String(lineas.length))}
+    </div>
+  </div>
+  <table>
+    <thead><tr><th class="c">#</th><th>Descripción</th><th>Cantidad</th><th class="r">Valor unit.</th><th class="r">Subtotal</th></tr></thead>
+    <tbody>${filas}</tbody>
+  </table>
+  <div class="totales"><table>
+    <tr class="t"><td>TOTAL${recibida ? ' PAGADO' : ''}</td><td class="r">${dinero(o.total_cop)} COP</td></tr>
+  </table></div>
+  ${o.notas ? `<div class="notas"><strong>Notas:</strong> ${escHtml(o.notas)}</div>` : ''}
+  <div class="firmas"><div>Elaborado por</div><div>Recibido / Proveedor</div></div>
+  <div class="pie">Documento generado por ${NEGOCIO_OC} el ${new Date().toLocaleString('es-CO')}</div>
+</body></html>`;
+}
+
+// Imprime en un iframe oculto: en el diálogo se puede elegir la impresora o "Guardar como PDF"
+window.imprimirOrdenCompra = async function(id) {
+  try {
+    const { orden, items } = await traerOrdenOC(id);
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed; right:0; bottom:0; width:0; height:0; border:0;';
+    document.body.appendChild(f);
+    const d = f.contentDocument;
+    d.open(); d.write(htmlDocumentoOrden(orden, items)); d.close();
+    let hecho = false;
+    const imprimir = () => {
+      if (hecho) return; hecho = true;
+      f.contentWindow.focus();
+      f.contentWindow.print();
+      setTimeout(() => f.remove(), 60000);
+    };
+    const img = d.querySelector('img');
+    if (img && !img.complete) { img.onload = img.onerror = imprimir; setTimeout(imprimir, 1500); }
+    else setTimeout(imprimir, 50);
+  } catch (e) {
+    showToast('No se pudo imprimir: ' + e.message, 'danger');
+  }
+};
+
+// Abre WhatsApp con el pedido escrito, al número del proveedor si lo tiene
+window.enviarOrdenWhatsApp = async function(id) {
+  try {
+    const { orden: o, items } = await traerOrdenOC(id);
+    const lineas = lineasOrdenOC(items);
+    const texto = [
+      `*${NEGOCIO_OC} — Orden de compra ${o.numero}*`,
+      o.fecha ? `Fecha: ${new Date(o.fecha).toLocaleDateString('es-CO')}` : '',
+      o.proveedor_nombre ? `Proveedor: ${o.proveedor_nombre}` : '',
+      '',
+      ...lineas.map((l, i) => `${i + 1}. ${l.nombre} — ${l.cantTxt}`),
+      '',
+      `*Total: $${fmtNumOrden(o.total_cop)} COP*`,
+      o.notas ? `Notas: ${o.notas}` : '',
+      '',
+      '¡Gracias!'
+    ].filter((x, i, a) => x !== '' || (a[i - 1] !== '' && i > 0)).join('\n');
+    let tel = String(o.proveedor_telefono || '').replace(/\D/g, '');
+    if (tel.length === 10 && tel.startsWith('3')) tel = '57' + tel; // celular colombiano sin indicativo
+    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+    if (!tel) showToast('El proveedor no tiene teléfono: elige el contacto en WhatsApp.', 'info');
+  } catch (e) {
+    showToast('No se pudo preparar el mensaje: ' + e.message, 'danger');
   }
 };
 
@@ -2411,15 +2797,27 @@ window.recibirOrdenCompra = async function(id) {
     const data = await res.json();
     const items = data.items || [];
 
+    const fmt = (v) => (parseFloat(v) || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const estiloInput = 'background: var(--bg-sunken); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);';
     const filas = items.map(it => `
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-        <span style="flex:1; min-width:140px;">${it.nombre} <span class="text-muted">(pedido: ${it.cantidad} ${it.unidad_medida || ''})</span></span>
-        <input type="number" class="recibir-qty" data-item-id="${it.item_id}" value="${it.cantidad}" min="0" step="any" style="width:110px; background:rgba(0,0,0,0.25); border:1px solid var(--border-glass); border-radius:6px; padding:6px 8px; color:var(--color-text); font-family:var(--font-title);">
+      <div class="recibir-fila" data-item-id="${it.item_id}" data-upp="${uppDe(it) || 1}" data-costo-orden="${parseFloat(it.costo_unitario) || 0}" data-costo-inventario="${parseFloat(it.costo_inventario) || 0}" style="padding:10px 0; border-bottom:1px solid var(--border-glass);">
+        <div style="margin-bottom:6px;"><strong>${it.nombre}</strong> <span class="text-muted">(pedido: ${textoCantidadPaquete(it.cantidad, it)} a $${fmt(it.costo_unitario)} c/u = $${fmt(it.cantidad * it.costo_unitario)})</span></div>
+        <div style="display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap;">
+          <label style="display:flex; flex-direction:column; font-size:0.8em; gap:3px;" class="text-muted">Llegó (${uppDe(it) ? `${nombrePaq(it)} de ${fmtNumOrden(uppDe(it))}` : (it.unidad_medida || 'und')})
+            <input type="number" class="recibir-qty" value="${Math.round(it.cantidad / (uppDe(it) || 1) * 1000) / 1000}" min="0" step="any" style="width:110px; ${estiloInput}">
+          </label>
+          <label style="display:flex; flex-direction:column; font-size:0.8em; gap:3px;" class="text-muted">Pagaste en total (pesos)
+            <input type="number" class="recibir-pagado" value="${Math.round(it.cantidad * it.costo_unitario * 100) / 100}" min="0" step="any" style="width:140px; ${estiloInput}">
+          </label>
+          <div class="recibir-costo" style="font-size:0.85em; padding-bottom:6px;"></div>
+        </div>
       </div>`).join('');
 
-    openGenericModal('Recibir Mercancía', `
-      <p class="text-muted" style="margin-bottom:12px;">Coloca la cantidad que <strong>en verdad llegó</strong> de cada insumo. Eso se sumará al inventario y se descontará la plata.</p>
-      <div style="max-height:260px; overflow-y:auto;">${filas}</div>
+    openGenericModal(`Recibir Mercancía — ${data.orden.numero || numeroOrdenOC(id)}${data.orden.proveedor_nombre ? ' (' + data.orden.proveedor_nombre + ')' : ''}`, `
+      <p class="text-muted" style="margin-bottom:12px;">Coloca lo que <strong>en verdad llegó</strong> y lo que <strong>en verdad pagaste</strong> por cada insumo.
+      Si te costó más (o menos), el sistema saca el <strong>costo nuevo</strong> por unidad y se lo pone al inventario. Se suma lo que llegó y se descuenta lo pagado.</p>
+      <div style="max-height:360px; overflow-y:auto;">${filas}</div>
+      <div id="recibir-total" style="display:flex; justify-content:space-between; padding-top:10px; font-weight:800;"></div>
     `, async () => {
       const btn = DOM.btnSubmitGeneric;
       btn.disabled = true;
@@ -2427,12 +2825,14 @@ window.recibirOrdenCompra = async function(id) {
       lucide.createIcons();
       try {
         const recibidos = [];
-        document.querySelectorAll('.recibir-qty').forEach(inp => {
-          const qty = parseFloat(inp.value);
-          if (!isNaN(qty) && qty > 0) {
-            recibidos.push({ item_id: inp.dataset.itemId, cantidad_recibida: qty });
-          }
-        });
+        for (const fila of document.querySelectorAll('.recibir-fila')) {
+          const qty = parseFloat(fila.querySelector('.recibir-qty').value) * (parseFloat(fila.dataset.upp) || 1);
+          if (isNaN(qty) || qty <= 0) continue;
+          const txt = fila.querySelector('.recibir-pagado').value.trim();
+          const pagado = parseFloat(txt);
+          if (txt === '' || isNaN(pagado) || pagado < 0) throw new Error('Coloca cuánto pagaste por cada insumo que llegó.');
+          recibidos.push({ item_id: fila.dataset.itemId, cantidad_recibida: qty, monto_pagado_cop: pagado });
+        }
         if (recibidos.length === 0) throw new Error('Coloca al menos una cantidad recibida.');
 
         const r = await fetch('/api/inventario/ordenes-compra/' + id + '/recibir', {
@@ -2443,7 +2843,9 @@ window.recibirOrdenCompra = async function(id) {
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Error al recibir la orden');
         closeGenericModal();
-        showToast(d.mensaje || 'Recepción guardada.', 'success');
+        // Un solo aviso (los avisos se encimarían): lo guardado y los costos que cambiaron
+        const cambios = (d.cambios_costo || []).map(c => `${c.nombre} $${fmt(c.costo_anterior)} → $${fmt(c.costo_nuevo)}`);
+        showToast(cambios.length ? `Recepción guardada. Costo nuevo en el inventario: ${cambios.join(' · ')}` : (d.mensaje || 'Recepción guardada.'), 'success');
         await loadHistorialCompras();
         await loadInventarioData();
       } catch (e) {
@@ -2453,6 +2855,40 @@ window.recibirOrdenCompra = async function(id) {
         lucide.createIcons();
       }
     });
+
+    // Cálculo en vivo: costo unitario nuevo = lo pagado ÷ lo que llegó.
+    // Mientras no se toque "Pagaste", sigue a la cantidad (llegó × costo de la orden).
+    const pintarCostos = () => {
+      let total = 0;
+      document.querySelectorAll('.recibir-fila').forEach(fila => {
+        const upp = parseFloat(fila.dataset.upp) || 1;
+        const qty = parseFloat(fila.querySelector('.recibir-qty').value) * upp; // en unidades
+        const pagado = parseFloat(fila.querySelector('.recibir-pagado').value);
+        const antes = parseFloat(fila.dataset.costoInventario) || 0;
+        const el = fila.querySelector('.recibir-costo');
+        if (!(qty > 0) || isNaN(pagado)) { el.innerHTML = '<span class="text-muted">No llegó: no se suma ni se paga.</span>'; return; }
+        total += pagado;
+        const nuevo = pagado / qty;
+        const dif = nuevo - antes;
+        const unidadesTxt = upp > 1 ? `<div class="text-muted">= ${fmtNumOrden(qty)} unidades al inventario</div>` : '';
+        el.innerHTML = unidadesTxt + (Math.abs(dif) < 0.005
+          ? `<span class="text-muted">Costo c/u: $${fmt(nuevo)} (igual)</span>`
+          : `Costo c/u: <span class="text-muted">$${fmt(antes)}</span> → <strong style="color:${dif > 0 ? 'var(--danger)' : 'var(--success)'};">$${fmt(nuevo)}</strong> <span style="color:${dif > 0 ? 'var(--danger)' : 'var(--success)'};">(${dif > 0 ? '+' : '-'}$${fmt(Math.abs(dif))})</span>`);
+      });
+      const t = document.getElementById('recibir-total');
+      if (t) t.innerHTML = `<span>Total a descontar</span><span style="color:var(--success);">$${fmt(total)}</span>`;
+    };
+    document.querySelectorAll('.recibir-fila').forEach(fila => {
+      const inpQty = fila.querySelector('.recibir-qty');
+      const inpPagado = fila.querySelector('.recibir-pagado');
+      inpPagado.addEventListener('input', () => { inpPagado.dataset.editado = '1'; pintarCostos(); });
+      inpQty.addEventListener('input', () => {
+        const qty = parseFloat(inpQty.value) * (parseFloat(fila.dataset.upp) || 1);
+        if (!inpPagado.dataset.editado && qty >= 0) inpPagado.value = Math.round(qty * (parseFloat(fila.dataset.costoOrden) || 0) * 100) / 100;
+        pintarCostos();
+      });
+    });
+    pintarCostos();
   } catch (e) {
     alert('Error: ' + e.message);
   }
@@ -2555,6 +2991,33 @@ function renderInsumosTable(insumos) {
       </tr>
     `;
   }).join('');
+}
+
+// Exportar a Excel TODO el inventario (no solo lo filtrado), con el orden elegido en la tabla
+function exportarInsumosExcel() {
+  const insumos = STATE._allInsumos || STATE.insumos || [];
+  if (!insumos.length) { showToast('No hay insumos para exportar.', 'warning'); return; }
+  const n = (v) => parseFloat(v) || 0;
+  const ordenados = [...insumos].sort((a, b) => a.nombre.trim().localeCompare(b.nombre.trim()));
+  const filas = ordenados.map(i => {
+    const stock = n(i.stock_actual), fijo = n(i.stock_fijo), costo = n(i.costo_unitario);
+    const estado = stock <= 0 ? 'Agotado' : stock <= n(i.stock_minimo) ? 'Bajo' : 'OK';
+    return [Number(i.id), i.nombre.trim(), i.unidad_medida || '', stock, n(i.stock_minimo), fijo, fijo - stock, costo,
+      Math.max(0, stock) * costo, fijo * costo, (fijo - stock) * costo, estado];
+  });
+  const total = (col) => filas.reduce((s, f) => s + f[col], 0);
+  filas.push(['', 'TOTAL', '', '', '', '', '', '', total(8), total(9), total(10), '']);
+  descargarExcel(`inventario_${localDateStr()}.xlsx`, [{
+    nombre: 'Inventario',
+    columnas: [
+      { titulo: 'ID', ancho: 6 }, { titulo: 'Nombre', ancho: 40 }, { titulo: 'Unidad', ancho: 10 },
+      { titulo: 'Stock Actual', ancho: 13 }, { titulo: 'Stock Mínimo', ancho: 13 }, { titulo: 'Stock Fijo', ancho: 12 },
+      { titulo: 'Por Comprar', ancho: 13 }, { titulo: 'Costo Unit.', ancho: 13 }, { titulo: 'Valor Actual', ancho: 15 },
+      { titulo: 'Valor Fijo', ancho: 15 }, { titulo: 'Costo Reposición', ancho: 17 }, { titulo: 'Estado', ancho: 10 }
+    ],
+    filas
+  }]);
+  showToast('Inventario exportado a Excel.', 'success');
 }
 
 function renderMermasTable(mermas) {
@@ -3137,8 +3600,8 @@ window.showEditProductoModal = async function(prod_id) {
       const baseBlock = document.createElement('div');
       baseBlock.style.marginBottom = '12px';
       baseBlock.style.padding = '10px 12px';
-      baseBlock.style.background = 'rgba(0,242,254,0.05)';
-      baseBlock.style.border = '1px solid rgba(0,242,254,0.2)';
+      baseBlock.style.background = 'rgba(100, 180, 196, 0.05)';
+      baseBlock.style.border = '1px solid rgba(100, 180, 196, 0.2)';
       baseBlock.style.borderRadius = '8px';
       baseBlock.innerHTML = `
         <div style="font-weight:700; font-size:0.85rem; color:var(--accent-cyan); margin-bottom:6px;">
@@ -3391,22 +3854,22 @@ window.loadClientDetail = async function(clientId) {
 
     document.getElementById('client-stats').innerHTML = `
       <div class="stat-card">
-        <div class="stat-icon" style="background:rgba(255,23,68,0.1);color:var(--danger);"><i data-lucide="wallet"></i></div>
+        <div class="stat-icon" style="background:rgba(220, 38, 38, 0.1);color:var(--danger);"><i data-lucide="wallet"></i></div>
         <span class="stat-label">${saldoLabel}</span>
         <span class="stat-value" style="color: ${saldo < 0 ? 'var(--cyan-neon)' : (saldo > 0 ? 'var(--danger)' : 'var(--success)')}">${saldoDisplay}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon" style="background:rgba(139,92,246,0.12);color:#a78bfa;"><i data-lucide="credit-card"></i></div>
+        <div class="stat-icon" style="background:rgba(139,92,246,0.12);color:#1d8299;"><i data-lucide="credit-card"></i></div>
         <span class="stat-label">Límite Crédito</span>
         <span class="stat-value">$${limite.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon" style="background:rgba(0,242,254,0.1);color:var(--cyan-neon);"><i data-lucide="piggy-bank"></i></div>
+        <div class="stat-icon" style="background:rgba(100, 180, 196, 0.1);color:var(--cyan-neon);"><i data-lucide="piggy-bank"></i></div>
         <span class="stat-label">Disponible</span>
         <span class="stat-value" style="color: var(--cyan-neon)">$${disponible.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span>
       </div>
       <div class="stat-card">
-        <div class="stat-icon" style="background:rgba(0,230,118,0.1);color:var(--success);"><i data-lucide="receipt"></i></div>
+        <div class="stat-icon" style="background:rgba(21, 128, 61, 0.1);color:var(--success);"><i data-lucide="receipt"></i></div>
         <span class="stat-label">Compras Registradas</span>
         <span class="stat-value">${data.compras ? data.compras.length : 0}</span>
       </div>
@@ -4271,7 +4734,7 @@ function showAddInsumoModal() {
         <strong>Disponible como opción para Batidos</strong>
       </label>
     </div>
-    <div id="base-liquida-section-add" style="display:none; margin-top:10px; padding:12px; background:rgba(0,242,254,0.05); border:1px solid rgba(0,242,254,0.2); border-radius:8px;">
+    <div id="base-liquida-section-add" style="display:none; margin-top:10px; padding:12px; background:rgba(100, 180, 196, 0.05); border:1px solid rgba(100, 180, 196, 0.2); border-radius:8px;">
       <div class="form-group" style="margin-bottom:10px;">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
           <input type="checkbox" id="inp-ins-base-liquida" style="width:18px;height:18px;" onchange="document.getElementById('cantidades-base-add').style.display = (this.checked || document.getElementById('inp-ins-sabor-batido').checked) ? 'grid' : 'none'"> 
@@ -4296,6 +4759,7 @@ function showAddInsumoModal() {
         </div>
       </div>
     </div>
+    ${htmlPaqueteInsumo('inp-ins')}
   `, async () => {
     const payload = {
       nombre: document.getElementById('inp-ins-nombre').value,
@@ -4308,7 +4772,8 @@ function showAddInsumoModal() {
       es_base_liquida: document.getElementById('inp-ins-base-liquida').checked,
       es_sabor_batido: document.getElementById('inp-ins-sabor-batido').checked,
       cantidad_sola: document.getElementById('inp-ins-cant-sola').value,
-      cantidad_combinada: document.getElementById('inp-ins-cant-comb').value
+      cantidad_combinada: document.getElementById('inp-ins-cant-comb').value,
+      ...leerPaqueteInsumo('inp-ins')
     };
     try {
       const res = await fetch('/api/insumos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -4332,7 +4797,7 @@ function showAddMermaModal() {
   openGenericModal('Registrar Merma', `
     <div class="form-group"><label>Insumo</label><select id="inp-merma-insumo">${insOptions}</select></div>
     <div class="form-group"><label>Cantidad Perdida</label><input type="number" step="any" id="inp-merma-cantidad" placeholder="0" min="0.01" step="0.01"></div>
-    <div class="form-group" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: rgba(0,0,0,0.25); border: 1px solid var(--border-glass);">
+    <div class="form-group" style="margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--bg-sunken); border: 1px solid var(--border-glass);">
       <span style="font-size:0.85rem; color:var(--color-muted);">Costo estimado de la merma (cantidad × costo unitario):</span>
       <div style="font-size:1.4rem; font-weight:bold; color:var(--danger);" id="merma-costo-preview">$0</div>
     </div>
@@ -5678,14 +6143,14 @@ function showToast(message, type = 'info') {
     position: fixed; bottom: 20px; right: 20px; z-index: 9999;
     padding: 12px 20px; border-radius: 10px; font-size: 0.82rem; font-weight: 600;
     max-width: 360px; animation: slideIn 0.3s ease; font-family: var(--font-sans);
-    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    box-shadow: 0 8px 24px rgba(16, 42, 52, 0.14);
   `;
   
   const colors = {
-    success: 'background: rgba(0, 230, 118, 0.15); border: 1px solid rgba(0, 230, 118, 0.4); color: #00e676;',
-    warning: 'background: rgba(255, 179, 0, 0.15); border: 1px solid rgba(255, 179, 0, 0.4); color: #ffb300;',
-    danger: 'background: rgba(255, 23, 68, 0.15); border: 1px solid rgba(255, 23, 68, 0.4); color: #ff5252;',
-    info: 'background: rgba(0, 242, 254, 0.15); border: 1px solid rgba(0, 242, 254, 0.4); color: #00f2fe;'
+    success: 'background: #ecfdf3; border: 1px solid #86efac; color: #166534;',
+    warning: 'background: #fff7ed; border: 1px solid #fdba74; color: #9a3412;',
+    danger: 'background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b;',
+    info: 'background: #ecf7fa; border: 1px solid #9fd3de; color: #155e6f;'
   };
   
   toast.style.cssText += colors[type] || colors.info;
@@ -5756,7 +6221,7 @@ async function loadCajaData() {
       const vesAbono = (abonosMoneda.VES || 0);
 
       container.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; background: rgba(0, 230, 118, 0.05); border: 1px solid var(--accent-green); padding:15px; border-radius:12px; margin-bottom:20px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; background: rgba(21, 128, 61, 0.05); border: 1px solid var(--accent-green); padding:15px; border-radius:12px; margin-bottom:20px;">
           <div>
             <span style="font-size:14px; color:var(--text-dim)">Estado: <strong>Caja Abierta</strong></span><br>
             <span style="font-size:18px; font-weight:bold;">${emoji} Turno ${turno} — ${cajero}</span>
@@ -5770,7 +6235,7 @@ async function loadCajaData() {
         <div class="caja-montos-turno" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 15px; margin-bottom:20px;">
           
           <!-- Tarjeta COP -->
-          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, rgba(0,255,200,0.05) 100%); border-top: 3px solid var(--success); display:block; padding: 20px; transition: transform 0.2s ease;">
+          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(16, 42, 52, 0.02) 0%, rgba(0,255,200,0.05) 100%); border-top: 3px solid var(--success); display:block; padding: 20px; transition: transform 0.2s ease;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
               <h3 style="margin:0; color:var(--success);">🇨🇴 COP (Pesos)</h3>
               <i data-lucide="coins" style="color:var(--success)"></i>
@@ -5779,37 +6244,37 @@ async function loadCajaData() {
             <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Ventas Efectivo:</span> <span style="color:var(--success)">+${copEfectivoVenta.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
             ${copEfectivoAbono > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Deudas Cobradas (Efvo):</span> <span style="color:var(--success)">+${copEfectivoAbono.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>` : ''}
             <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; color:var(--text-dim);"><span>Gastos (Tesorería):</span> <span>${gastosCop.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })} (no resta de caja)</span></div>
-            <hr style="border-color:rgba(255,255,255,0.1); margin: 10px 0;">
+            <hr style="border-color:rgba(16, 42, 52, 0.1); margin: 10px 0;">
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:18px; color:var(--text-bright);"><span>Físico a entregar (con fondo):</span> <span>$${copCajaNeto.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
             <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:10px; color:var(--text-dim);"><span>Bancos/Nequi (Digital):</span> <span>$${copBancos.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
           </div>
 
           <!-- Tarjeta USD -->
-          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, rgba(50,200,255,0.05) 100%); border-top: 3px solid #32c8ff; display:block; padding: 20px; transition: transform 0.2s ease;">
+          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(16, 42, 52, 0.02) 0%, rgba(50,200,255,0.05) 100%); border-top: 3px solid #1d8299; display:block; padding: 20px; transition: transform 0.2s ease;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-              <h3 style="margin:0; color:#32c8ff;">🇺🇸 USD (Dólares)</h3>
-              <i data-lucide="dollar-sign" style="color:#32c8ff"></i>
+              <h3 style="margin:0; color:#1d8299;">🇺🇸 USD (Dólares)</h3>
+              <i data-lucide="dollar-sign" style="color:#1d8299"></i>
             </div>
-            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Base Inicial (Efvo):</span> <span style="color:#32c8ff">+$${fondoBaseUsd.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
-            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Ventas Efectivo:</span> <span style="color:#32c8ff">+${usdEfectivoVenta.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
-            ${usdEfectivoAbono > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Deudas Cobradas (Efvo):</span> <span style="color:#32c8ff">+${usdEfectivoAbono.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>` : ''}
+            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Base Inicial (Efvo):</span> <span style="color:#1d8299">+$${fondoBaseUsd.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
+            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Ventas Efectivo:</span> <span style="color:#1d8299">+${usdEfectivoVenta.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
+            ${usdEfectivoAbono > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Deudas Cobradas (Efvo):</span> <span style="color:#1d8299">+${usdEfectivoAbono.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>` : ''}
             <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; color:var(--text-dim);"><span>(No restan gastos)</span></div>
-            <hr style="border-color:rgba(255,255,255,0.1); margin: 10px 0;">
+            <hr style="border-color:rgba(16, 42, 52, 0.1); margin: 10px 0;">
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:18px; color:var(--text-bright);"><span>Físico a entregar:</span> <span>${usdCajaNeto.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
             <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:10px; color:var(--text-dim);"><span>Zelle (Digital):</span> <span>${usdZelleTotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
             <div style="display:flex; justify-content:space-between; font-size:12px; margin-top:5px; color:var(--text-dim);"><span>Binance (Digital):</span> <span>${usdBinanceTotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
           </div>
 
           <!-- Tarjeta VES -->
-          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(255,255,255,0.02) 0%, rgba(255,150,50,0.05) 100%); border-top: 3px solid #ff9632; display:block; padding: 20px; transition: transform 0.2s ease;">
+          <div class="kpi-card" style="background: linear-gradient(135deg, rgba(16, 42, 52, 0.02) 0%, rgba(255,150,50,0.05) 100%); border-top: 3px solid #c2410c; display:block; padding: 20px; transition: transform 0.2s ease;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-              <h3 style="margin:0; color:#ff9632;">🇻🇪 VES (Bolívares)</h3>
-              <i data-lucide="smartphone" style="color:#ff9632"></i>
+              <h3 style="margin:0; color:#c2410c;">🇻🇪 VES (Bolívares)</h3>
+              <i data-lucide="smartphone" style="color:#c2410c"></i>
             </div>
-            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Ventas Pago Móvil:</span> <span style="color:#ff9632">+Bs.${vesVenta.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
-            ${vesAbono > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Deudas Cobradas:</span> <span style="color:#ff9632">+Bs.${vesAbono.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>` : ''}
+            <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Ventas Pago Móvil:</span> <span style="color:#c2410c">+Bs.${vesVenta.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
+            ${vesAbono > 0 ? `<div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px;"><span>Deudas Cobradas:</span> <span style="color:#c2410c">+Bs.${vesAbono.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>` : ''}
             <div style="display:flex; justify-content:space-between; font-size:14px; margin-bottom:5px; color:var(--text-dim);"><span>(100% Digital)</span></div>
-            <hr style="border-color:rgba(255,255,255,0.1); margin: 10px 0;">
+            <hr style="border-color:rgba(16, 42, 52, 0.1); margin: 10px 0;">
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:18px; color:var(--text-bright);"><span>Total Pago Móvil:</span> <span>Bs.${vesTotal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}</span></div>
           </div>
 
@@ -6374,7 +6839,7 @@ async function loadCierresAdmin() {
               <button class="action-btn" style="padding:5px 10px; font-size:12px;" onclick="verTicketTurno(${t.id}, '${c.fecha}')" title="Ticket del turno ${escHtml(t.turno)} de ${escHtml(t.cajero)} (${escHtml(t.hora_apertura || '—')} a ${escHtml(t.hora_cierre || '—')})">
                 <i data-lucide="receipt"></i> ${escHtml(t.turno)} · ${escHtml(t.cajero)}${t.revisado ? ' <span title="Revisado">✓</span>' : ''}
               </button>`).join('')}
-            <button class="action-btn" style="padding:5px 10px; font-size:12px; background: linear-gradient(135deg, #6366f1, #8b5cf6); color:white; border:none;" onclick="verTicketCierre(${idx})" title="Ticket consolidado del día">
+            <button class="action-btn" style="padding:5px 10px; font-size:12px; background: linear-gradient(135deg, #1d8299, #1d8299); color:white; border:none;" onclick="verTicketCierre(${idx})" title="Ticket consolidado del día">
               <i data-lucide="calendar-check"></i> Día
             </button>
           </div>
@@ -6756,7 +7221,7 @@ function showEditInsumoModal(id) {
         <strong>Disponible como opción para Batidos</strong>
       </label>
     </div>
-    <div id="base-liquida-section-edit" style="display:${esBatido ? 'block' : 'none'}; margin-top:10px; padding:12px; background:rgba(0,242,254,0.05); border:1px solid rgba(0,242,254,0.2); border-radius:8px;">
+    <div id="base-liquida-section-edit" style="display:${esBatido ? 'block' : 'none'}; margin-top:10px; padding:12px; background:rgba(100, 180, 196, 0.05); border:1px solid rgba(100, 180, 196, 0.2); border-radius:8px;">
       <div class="form-group" style="margin-bottom:10px;">
         <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
           <input type="checkbox" id="edit-ins-base-liquida" style="width:18px;height:18px;" ${esBaseLiquida ? 'checked' : ''} onchange="document.getElementById('cantidades-base-edit').style.display = (this.checked || document.getElementById('edit-ins-sabor-batido').checked) ? 'grid' : 'none'"> 
@@ -6781,6 +7246,7 @@ function showEditInsumoModal(id) {
         </div>
       </div>
     </div>
+    ${htmlPaqueteInsumo('edit-ins', ins)}
   `, async () => {
     const payload = {
       nombre: document.getElementById('edit-ins-nombre').value,
@@ -6793,7 +7259,8 @@ function showEditInsumoModal(id) {
       es_base_liquida: document.getElementById('edit-ins-base-liquida').checked,
       es_sabor_batido: document.getElementById('edit-ins-sabor-batido').checked,
       cantidad_sola: parseFloat(document.getElementById('edit-ins-cant-sola').value) || 0,
-      cantidad_combinada: parseFloat(document.getElementById('edit-ins-cant-comb').value) || 0
+      cantidad_combinada: parseFloat(document.getElementById('edit-ins-cant-comb').value) || 0,
+      ...leerPaqueteInsumo('edit-ins')
     };
     try {
       const res = await fetch(`/api/insumos/${id}`, {
@@ -7615,7 +8082,7 @@ async function showTurnoScreen() {
 // 14. GESTIÓN DE USUARIOS (ADMIN)
 // ============================================
 
-// Roles: "Administrador" = acceso a todo y su clave autoriza (anulaciones, inventario del mes,
+// Roles: "Administrador" = acceso a todo y su clave autoriza (anulaciones, inventario semanal,
 // reaperturas). "Cajero" = solo los módulos marcados. Desactivar no borra: conserva el historial.
 const MODULOS_USUARIO = [
   { id: 'pos', nombre: 'Punto de Venta', desc: 'Vender y cobrar' },
@@ -7724,7 +8191,7 @@ async function guardarCambiosUsuario(id, cambios, mensajeOk) {
 
 window.hacerAdministrador = function (id) {
   const u = usuariosCache.find(x => x.id === id);
-  if (!u || !confirm(`¿Hacer Administrador a ${u.nombre}?\n\nTendrá acceso a todo y su clave servirá para autorizar anulaciones, el inventario del mes y reaperturas.`)) return;
+  if (!u || !confirm(`¿Hacer Administrador a ${u.nombre}?\n\nTendrá acceso a todo y su clave servirá para autorizar anulaciones, el inventario semanal y reaperturas.`)) return;
   guardarCambiosUsuario(id, { rol: 'Administrador' }, `${u.nombre} ahora es Administrador.`);
 };
 
@@ -7770,7 +8237,7 @@ window.showEditarUsuarioModal = function (id = null) {
         <label class="usr-rol-opcion"><input type="radio" name="edit-usr-rol" value="Cajero" ${rol !== 'Administrador' ? 'checked' : ''}>
           <span><strong>Cajero</strong><small>Solo los módulos que marques abajo. Su clave no autoriza nada.</small></span></label>
         <label class="usr-rol-opcion"><input type="radio" name="edit-usr-rol" value="Administrador" ${rol === 'Administrador' ? 'checked' : ''}>
-          <span><strong>Administrador</strong><small>Acceso a todo. Su clave autoriza anulaciones, inventario del mes y reaperturas.</small></span></label>
+          <span><strong>Administrador</strong><small>Acceso a todo. Su clave autoriza anulaciones, inventario semanal y reaperturas.</small></span></label>
       </div>
     </div>
     <div class="form-group" id="edit-usr-permisos-grupo">
@@ -7780,7 +8247,7 @@ window.showEditarUsuarioModal = function (id = null) {
           <label class="usr-modulo"><input type="checkbox" class="chk-permiso" value="${m.id}" ${permisos.includes(m.id) ? 'checked' : ''}>
             <span><strong>${m.nombre}</strong><small>${m.desc}</small></span></label>`).join('')}
       </div>
-      <small class="text-muted">"Inventario del Mes" lo ven todos: se abre con la clave del administrador.</small>
+      <small class="text-muted">"Inventario Semanal" lo ven todos: se abre con la clave del administrador.</small>
     </div>
     <div class="form-group">
       <label>${u ? 'Nueva clave (déjala vacía para no cambiarla)' : 'Clave (mínimo 6 caracteres)'}</label>
@@ -8174,7 +8641,9 @@ window.decidirNevera = async function (itemId, accion) {
 };
 
 // ============================================
-// CIERRES → INVENTARIO MENSUAL (admin): conteo de todo el inventario a fin de mes
+// CIERRES → INVENTARIO SEMANAL (admin): conteo de todo el inventario cada semana.
+// La semana se identifica por la fecha de su lunes (AAAA-MM-DD). Los cierres viejos eran
+// mensuales (AAAA-MM) y se siguen viendo desde el Cierre Mensual.
 // ============================================
 let invMesDatos = null;
 const SECCIONES_INV = ['Nevera', 'Batidos', 'Otros'];
@@ -8195,10 +8664,44 @@ async function loadInventarioMensual() {
   }
 }
 
-function nombreMes(mes) {
-  const nombres = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-  const [a, m] = String(mes).split('-').map(Number);
-  return `${nombres[m - 1] || ''} ${a}`;
+const NOMBRES_MES_INV = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+// Lunes (AAAA-MM-DD) de la semana de una fecha AAAA-MM-DD
+function lunesDe(fecha) {
+  const d = new Date(`${fecha}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+function sumarSemanas(lunes, n) {
+  const d = new Date(`${lunes}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 7 * n);
+  return d.toISOString().slice(0, 10);
+}
+
+// "la semana del 7 al 13 dic 2026" (AAAA-MM-DD del lunes) o "Diciembre 2026" (AAAA-MM, cierres viejos)
+function nombreMes(periodo) {
+  const p = String(periodo);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p)) {
+    const [a, m] = p.split('-').map(Number);
+    return `${NOMBRES_MES_INV[m - 1] || ''} ${a}`;
+  }
+  const ini = new Date(`${p}T12:00:00Z`);
+  const fin = new Date(ini.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const dia = (d) => `${d.getUTCDate()} ${NOMBRES_MES_INV[d.getUTCMonth()].slice(0, 3).toLowerCase()}`;
+  return `la semana del ${ini.getUTCMonth() === fin.getUTCMonth() ? ini.getUTCDate() : dia(ini)} al ${dia(fin)} ${fin.getUTCFullYear()}`;
+}
+
+// Opciones de <select> con las últimas `cuantas` semanas (la actual primero)
+function opcionesSemanasInventario(cuantas, seleccion) {
+  const actual = lunesDe(localDateStr());
+  const opciones = [];
+  for (let i = 0; i < cuantas; i++) {
+    const lunes = sumarSemanas(actual, -i);
+    const txt = nombreMes(lunes).replace(/^la semana del /, 'Semana del ');
+    opciones.push(`<option value="${lunes}" ${lunes === seleccion ? 'selected' : ''}>${i === 0 ? txt + ' (esta semana)' : txt}</option>`);
+  }
+  return opciones.join('');
 }
 
 function pintarInventarioMensual() {
@@ -8210,8 +8713,8 @@ function pintarInventarioMensual() {
   if (d.reaperturas && d.reaperturas.length) cont.querySelector('.inv-aviso')?.insertAdjacentHTML('afterend', htmlReaperturas(d.reaperturas));
 }
 
-// Formulario del conteo mensual (a ciegas). Lo usan el admin (Cierres → Inventario Mensual)
-// y el cajero ("Inventario del Mes", con la clave del admin). guardar(conteos, cerrar).
+// Formulario del conteo semanal (a ciegas). Lo usan el admin (Cierres → Inventario Semanal)
+// y el cajero ("Inventario Semanal", con la clave del admin). guardar(conteos, cerrar).
 function pintarFormularioInventario(cont, d, guardar) {
   const porSeccion = SECCIONES_INV.map(s => ({ s, items: d.items.filter(i => i.seccion === s) })).filter(x => x.items.length);
   cont.innerHTML = `
@@ -8224,7 +8727,7 @@ function pintarFormularioInventario(cont, d, guardar) {
       <input type="search" class="date-picker inv-buscar" placeholder="🔍 Buscar producto…" style="flex:1; min-width:180px;">
       <span class="text-muted inv-progreso"></span>
       <button class="action-btn inv-btn-guardar"><i data-lucide="save"></i> Guardar avance</button>
-      <button class="action-btn btn-primary inv-btn-cerrar"><i data-lucide="lock"></i> Cerrar inventario del mes</button>
+      <button class="action-btn btn-primary inv-btn-cerrar"><i data-lucide="lock"></i> Cerrar inventario de la semana</button>
     </div>
     ${porSeccion.map(({ s, items }) => `
       <div class="inv-seccion">
@@ -8275,7 +8778,7 @@ async function guardarInventarioMensualUI(conteos, cerrar) {
     });
     const d = await res.json();
     if (!res.ok) throw new Error(d.error || 'No se pudo guardar.');
-    showToast(cerrar ? 'Inventario del mes cerrado.' : 'Avance guardado.', 'success');
+    showToast(cerrar ? 'Inventario de la semana cerrado.' : 'Avance guardado.', 'success');
     if (cerrar) loadInventarioMensual();
   } catch (e) {
     showToast(e.message, 'danger');
@@ -8305,6 +8808,7 @@ function pintarInventarioCerrado(d, cont) {
     <div class="inv-barra">
       <input type="search" class="date-picker" id="inv-buscar-cerrado" placeholder="🔍 Buscar producto…" style="flex:1; min-width:180px;">
       <label style="display:flex; align-items:center; gap:6px; font-size:0.85rem; color:var(--color-muted);"><input type="checkbox" id="inv-solo-dif"> Solo con diferencia</label>
+      <button class="action-btn" id="btn-inv-excel"><i data-lucide="file-spreadsheet"></i> Exportar a Excel</button>
       <button class="action-btn" id="btn-inv-reabrir"><i data-lucide="rotate-ccw"></i> Volver a hacer</button>
       ${!c.ajustado && conDif.length ? `
         <button class="action-btn" id="btn-inv-reajustar" title="Deja el stock igual a lo contado. No crea mermas ni resta de la ganancia del mes."><i data-lucide="refresh-cw"></i> Reajustar sin descontar</button>
@@ -8337,6 +8841,18 @@ function pintarInventarioCerrado(d, cont) {
   document.getElementById('inv-buscar-cerrado').addEventListener('input', pintarFilas);
   pintarFilas();
   document.getElementById('btn-inv-reabrir').onclick = () => reabrirInventario(d.mes, !!c.ajustado, () => loadInventarioMensual());
+  document.getElementById('btn-inv-excel').onclick = () => {
+    const filas = d.items.map(i => [i.seccion || '', i.nombre, i.unidad || '', i.esperado ?? '', i.contado ?? '', i.diferencia || 0, i.costo_unitario || 0, i.valor_diferencia || 0]);
+    descargarExcel(`inventario_semana_${d.mes}.xlsx`, [{
+      nombre: 'Sistema vs físico',
+      columnas: [
+        { titulo: 'Sección', ancho: 11 }, { titulo: 'Producto', ancho: 40 }, { titulo: 'Unidad', ancho: 10 },
+        { titulo: 'Sistema', ancho: 12 }, { titulo: 'Físico (contado)', ancho: 16 }, { titulo: 'Diferencia', ancho: 12 },
+        { titulo: 'Costo Unit.', ancho: 13 }, { titulo: 'Valor diferencia', ancho: 16 }
+      ],
+      filas
+    }]);
+  };
   const ajustarStock = async (descontar) => {
     const aviso = descontar
       ? `¿Ajustar el stock del sistema a lo contado en ${nombreMes(d.mes)} Y DESCONTAR?\n\n` +
@@ -8382,16 +8898,21 @@ async function pintarInventarioEnCierreMensual(mes, utilidadMes) {
     const neta = inv ? (inv.valor_contado || 0) - (inv.valor_sistema || 0) : 0;
     const pct = inv && inv.valor_sistema ? (neta / inv.valor_sistema) * 100 : 0;
 
+    // Semanas del mes ya cerradas (el resumen de arriba es la última, la más reciente)
+    const semanas = d.semanas || [];
+    const lineaSemanas = semanas.length > 1 ? `<div class="ctd-row" style="font-size:12px; display:block;"><span class="text-muted">Semanas contadas este mes:</span> ${semanas.map(s => `${escHtml(nombreMes(s.mes).replace(/^la semana del /, ''))} (<span style="color:${(s.faltante_cop || 0) > 0 ? 'var(--danger)' : 'inherit'};">-$${numTicket(s.faltante_cop)}</span>)`).join(' · ')}</div>` : '';
     const tarjetaInv = inv ? `
+      <div class="ctd-row" style="font-size:12px;"><span class="text-muted">Último conteo: <strong>${escHtml(nombreMes(inv.mes))}</strong></span></div>
       <div class="ctd-row"><span>Según el sistema</span><strong class="ctd-mono">$${numTicket(inv.valor_sistema)}</strong></div>
       <div class="ctd-row"><span>Contado físicamente</span><strong class="ctd-mono">$${numTicket(inv.valor_contado)}</strong></div>
       <div class="ctd-row"><span>Faltantes</span><strong class="ctd-mono" style="color:var(--danger);">-$${numTicket(inv.faltante_cop)}</strong></div>
       <div class="ctd-row"><span>Sobrantes</span><strong class="ctd-mono" style="color:var(--warning);">+$${numTicket(inv.sobrante_cop)}</strong></div>
       <div class="ctd-foot-row ${neta < 0 ? 'ctd-foot-danger' : 'ctd-foot-total'}"><span>Diferencia neta</span><strong class="ctd-mono">${neta < 0 ? '-' : '+'}$${numTicket(Math.abs(neta))} (${pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })}%)</strong></div>
       <div class="ctd-row" style="font-size:12px;"><span class="text-muted">${inv.items_contados} contados · ${inv.items_con_diferencia} con diferencia · ${!inv.ajustado ? 'stock sin ajustar' : inv.ajuste_sin_descontar ? 'stock reajustado sin descontar (no cambia la utilidad)' : 'stock ajustado y descontado de la utilidad'}</span></div>
-      <div class="ctd-row"><button class="action-btn btn-mini" onclick="verInventarioProductoPorProducto('${escHtml(mes)}')"><i data-lucide="list"></i> Ver sistema vs físico de cada producto</button></div>
+      <div class="ctd-row"><button class="action-btn btn-mini" onclick="verInventarioProductoPorProducto('${escHtml(inv.mes)}')"><i data-lucide="list"></i> Ver sistema vs físico de cada producto</button></div>
+      ${lineaSemanas}
       ${d.top_faltantes.length ? `<div class="ctd-row" style="font-size:12px; display:block;"><span class="text-muted">Mayores faltantes:</span> ${d.top_faltantes.map(f => `${escHtml(f.nombre)} (${cantInv(f.diferencia)})`).join(', ')}</div>` : ''}`
-      : `<div class="ctd-row"><span class="text-muted">Todavía no se ha cerrado el inventario de este mes. Hazlo en <strong>Cierres → Inventario Mensual</strong>.</span></div>`;
+      : `<div class="ctd-row"><span class="text-muted">Todavía no se ha cerrado ningún inventario semanal en este mes. Hazlo en <strong>Cierres → Inventario Semanal</strong>.</span></div>`;
 
     const tarjetaNev = `
       <div class="ctd-row"><span>Cierres con conteo</span><strong class="ctd-mono">${nev.conteos}</strong></div>
@@ -8404,13 +8925,13 @@ async function pintarInventarioEnCierreMensual(mes, utilidadMes) {
 
     const utilAjustada = inv && !inv.ajustado && Math.abs(neta) > 0.01
       ? `<div class="ctd-foot-row ctd-foot-total" style="margin-top:10px;"><span><i data-lucide="calculator"></i> Utilidad del mes si se ajusta el inventario</span><strong class="ctd-mono">$${numTicket(utilidadMes + neta)}</strong></div>
-         <div class="ctd-row" style="font-size:12px;"><span class="text-muted">Utilidad del mes $${numTicket(utilidadMes)} ${neta < 0 ? '−' : '+'} diferencia del inventario $${numTicket(Math.abs(neta))}. En Cierres → Inventario Mensual: <strong>Ajustar y descontar</strong> pasa los faltantes a mermas (restan de la utilidad); <strong>Reajustar sin descontar</strong> solo corrige el stock y la utilidad queda igual.</span></div>`
+         <div class="ctd-row" style="font-size:12px;"><span class="text-muted">Utilidad del mes $${numTicket(utilidadMes)} ${neta < 0 ? '−' : '+'} diferencia del inventario $${numTicket(Math.abs(neta))}. En Cierres → Inventario Semanal: <strong>Ajustar y descontar</strong> pasa los faltantes a mermas (restan de la utilidad); <strong>Reajustar sin descontar</strong> solo corrige el stock y la utilidad queda igual.</span></div>`
       : '';
 
     el.innerHTML = `
-      <h4><i data-lucide="clipboard-check"></i> Inventario del Mes: Físico vs Sistema</h4>
+      <h4><i data-lucide="clipboard-check"></i> Inventario: Físico vs Sistema (último conteo semanal del mes)</h4>
       <div class="inv-reporte-grid">
-        <section class="ctd-card"><div class="ctd-card-head"><span class="ctd-card-icon ctd-icon-gold"><i data-lucide="clipboard-list"></i></span><span class="ctd-card-title">Cierre de inventario mensual</span></div>${tarjetaInv}</section>
+        <section class="ctd-card"><div class="ctd-card-head"><span class="ctd-card-icon ctd-icon-gold"><i data-lucide="clipboard-list"></i></span><span class="ctd-card-title">Cierre de inventario semanal</span></div>${tarjetaInv}</section>
         <section class="ctd-card"><div class="ctd-card-head"><span class="ctd-card-icon ctd-icon-cyan"><i data-lucide="refrigerator"></i></span><span class="ctd-card-title">Nevera en los cierres de caja</span></div>${tarjetaNev}</section>
       </div>
       ${utilAjustada}`;
@@ -8423,18 +8944,17 @@ async function pintarInventarioEnCierreMensual(mes, utilidadMes) {
 }
 
 // ============================================
-// INVENTARIO DEL MES (cajero): registra el conteo mensual con la CLAVE DEL ADMINISTRADOR,
+// INVENTARIO SEMANAL (cajero): registra el conteo de la semana con la CLAVE DEL ADMINISTRADOR,
 // que debe estar presente. Se pide cada vez que se abre esta pantalla; al salir se bloquea.
-// El administrador lo revisa en Cierres → Inventario Mensual.
+// El administrador lo revisa en Cierres → Inventario Semanal.
 // ============================================
 let autorizacionInventario = null; // { token, admin } — solo en memoria, nunca guardado
 
-function mesSugeridoInventario() {
-  // Los primeros días del mes normalmente se cuenta el cierre del mes anterior
+function semanaSugeridaInventario() {
+  // El lunes normalmente se cuenta el cierre de la semana que acaba de terminar
   const hoy = localDateStr();
-  const [a, m, d] = hoy.split('-').map(Number);
-  if (d <= 5) return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
-  return hoy.slice(0, 7);
+  const lunes = lunesDe(hoy);
+  return hoy === lunes ? sumarSemanas(lunes, -1) : lunes;
 }
 
 function bloquearInventarioCajero() {
@@ -8445,7 +8965,7 @@ function bloquearInventarioCajero() {
     <div class="invc-bloqueado">
       <div style="font-size:2.5rem;">🔒</div>
       <h3>Se necesita la clave del administrador</h3>
-      <p class="text-muted">El inventario del mes se registra con el administrador presente. Pídele que ingrese su clave para empezar.</p>
+      <p class="text-muted">El inventario de la semana se registra con el administrador presente. Pídele que ingrese su clave para empezar.</p>
       <button class="action-btn btn-primary" id="btn-invc-desbloquear"><i data-lucide="key-round"></i> Ingresar clave del administrador</button>
     </div>`;
   document.getElementById('btn-invc-desbloquear').onclick = () => pedirClaveInventario();
@@ -8455,7 +8975,7 @@ function bloquearInventarioCajero() {
 // alAutorizar: qué hacer con la clave correcta (por defecto, cargar el formulario)
 function pedirClaveInventario(alAutorizar = cargarInventarioCajero) {
   openGenericModal('🔒 Clave del administrador', `
-    <p class="text-muted" style="margin-bottom:12px;">Para registrar el inventario del mes, el administrador debe estar presente e ingresar su clave.</p>
+    <p class="text-muted" style="margin-bottom:12px;">Para registrar el inventario de la semana, el administrador debe estar presente e ingresar su clave.</p>
     <div class="form-group">
       <label>Contraseña de Administrador</label>
       <input type="password" id="invc-admin-pass" placeholder="Clave del administrador" autocomplete="new-password">
@@ -8490,12 +9010,8 @@ function pedirClaveInventario(alAutorizar = cargarInventarioCajero) {
 function abrirInventarioCajero() {
   const sel = document.getElementById('invc-mes');
   if (sel && !sel.options.length) {
-    // Mes actual y anterior
-    const sug = mesSugeridoInventario();
-    const hoy = localDateStr().slice(0, 7);
-    const [a, m] = hoy.split('-').map(Number);
-    const anterior = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
-    sel.innerHTML = [hoy, anterior].map(v => `<option value="${v}" ${v === sug ? 'selected' : ''}>${nombreMes(v)}</option>`).join('');
+    // Semana actual y anterior
+    sel.innerHTML = opcionesSemanasInventario(2, semanaSugeridaInventario());
     sel.addEventListener('change', () => { if (autorizacionInventario) cargarInventarioCajero(); });
   }
   bloquearInventarioCajero();
@@ -8557,7 +9073,7 @@ async function guardarInventarioCajero(conteos, cerrar) {
     }
     if (!res.ok) throw new Error(d.error || 'No se pudo guardar.');
     if (cerrar) {
-      showToast('Inventario del mes cerrado. El administrador lo revisará.', 'success');
+      showToast('Inventario de la semana cerrado. El administrador lo revisará.', 'success');
       await cargarInventarioCajero();
       autorizacionInventario = null; // cerrado: la próxima vez hay que volver a pedir la clave
     } else {
@@ -8568,7 +9084,7 @@ async function guardarInventarioCajero(conteos, cerrar) {
   }
 }
 
-// Historial de veces que se volvió a hacer el inventario del mes (con los totales del cierre anterior)
+// Historial de veces que se volvió a hacer el inventario de la semana (con los totales del cierre anterior)
 function htmlReaperturas(lista) {
   if (!lista || !lista.length) return '';
   return `
@@ -8582,7 +9098,7 @@ function htmlReaperturas(lista) {
     </div>`;
 }
 
-// Volver a hacer un inventario mensual cerrado: siempre con la clave del administrador
+// Volver a hacer un inventario semanal cerrado: siempre con la clave del administrador
 function reabrirInventario(mes, estabaAjustado, alTerminar) {
   openGenericModal('🔒 Volver a hacer el inventario', `
     <p style="margin-bottom:10px;">Se reabrirá el inventario de <strong>${escHtml(nombreMes(mes))}</strong> para volver a contarlo.</p>
@@ -8621,12 +9137,17 @@ function reabrirInventario(mes, estabaAjustado, alTerminar) {
   setTimeout(() => document.getElementById('reabrir-admin-pass')?.focus(), 100);
 }
 
-// Desde el Cierre Mensual: abrir Cierres → Inventario Mensual en ese mes
-window.verInventarioProductoPorProducto = function (mes) {
+// Desde el Cierre Mensual: abrir Cierres → Inventario Semanal en esa semana (o mes, si es un cierre viejo)
+window.verInventarioProductoPorProducto = function (periodo) {
   switchView('cierres');
   document.querySelector('[data-cierres-tab="inventario"]')?.click();
   const sel = document.getElementById('inv-mes');
-  if (sel) { sel.value = mes; loadInventarioMensual(); }
+  if (!sel) return;
+  if (![...sel.options].some(o => o.value === periodo)) {
+    sel.insertAdjacentHTML('beforeend', `<option value="${escHtml(periodo)}">${escHtml(nombreMes(periodo).replace(/^la semana del /, 'Semana del '))}</option>`);
+  }
+  sel.value = periodo;
+  loadInventarioMensual();
 };
 
 // ============================================

@@ -120,6 +120,27 @@ export async function initializeDatabase() {
 
       // Consumo real de insumos por línea de venta (para anular exactamente lo descontado)
       await db.execute('ALTER TABLE detalle_ventas ADD COLUMN IF NOT EXISTS consumo_insumos TEXT;');
+      // Costo unitario que en verdad se pagó al recibir una orden de compra
+      await db.execute('ALTER TABLE ordenes_compra_items ADD COLUMN IF NOT EXISTS costo_real DOUBLE PRECISION;');
+      // Compra por paquete: cuántas unidades trae el paquete (0 = se compra por unidad) y cómo se llama
+      await db.execute('ALTER TABLE insumos ADD COLUMN IF NOT EXISTS unidades_por_paquete DOUBLE PRECISION NOT NULL DEFAULT 0;');
+      await db.execute('ALTER TABLE insumos ADD COLUMN IF NOT EXISTS nombre_paquete TEXT;');
+      await db.execute('ALTER TABLE ordenes_compra_items ADD COLUMN IF NOT EXISTS unidades_por_paquete DOUBLE PRECISION;');
+      await db.execute('ALTER TABLE ordenes_compra_items ADD COLUMN IF NOT EXISTS nombre_paquete TEXT;');
+      // Proveedores y datos de la orden de compra (proveedor y notas)
+      await db.execute(`CREATE TABLE IF NOT EXISTS proveedores (
+        id SERIAL PRIMARY KEY,
+        nombre VARCHAR(120) NOT NULL,
+        telefono VARCHAR(40),
+        nit VARCHAR(40),
+        contacto VARCHAR(120),
+        notas TEXT,
+        activo BOOLEAN DEFAULT TRUE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )`);
+      await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_id INT REFERENCES proveedores(id) ON DELETE SET NULL;');
+      await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS proveedor_nombre TEXT;');
+      await db.execute('ALTER TABLE ordenes_compra ADD COLUMN IF NOT EXISTS notas TEXT;');
       // Código único de cada venta (lo genera la tablet): evita duplicar ventas hechas sin internet
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS uid TEXT;');
       await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS ventas_uid_unico ON ventas(uid) WHERE uid IS NOT NULL;');
@@ -791,6 +812,27 @@ async function runMigrations() {
   // Recepción de mercancía: marca la orden como recibida y guarda lo que en verdad llegó.
   try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN recibida INTEGER DEFAULT 0"); console.log('   🔄 Migración: columna recibida agregada a ordenes_compra.'); } catch(e) {}
   try { await db.execute("ALTER TABLE ordenes_compra_items ADD COLUMN cantidad_recibida REAL"); console.log('   🔄 Migración: columna cantidad_recibida agregada a ordenes_compra_items.'); } catch(e) {}
+  // Costo unitario que en verdad se pagó al recibir (si costó más o menos que lo pedido)
+  try { await db.execute("ALTER TABLE ordenes_compra_items ADD COLUMN costo_real REAL"); console.log('   🔄 Migración: columna costo_real agregada a ordenes_compra_items.'); } catch(e) {}
+  // Compra por paquete: cuántas unidades trae el paquete (0 = se compra por unidad) y cómo se llama
+  try { await db.execute("ALTER TABLE insumos ADD COLUMN unidades_por_paquete REAL NOT NULL DEFAULT 0"); } catch(e) {}
+  try { await db.execute("ALTER TABLE insumos ADD COLUMN nombre_paquete TEXT"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra_items ADD COLUMN unidades_por_paquete REAL"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra_items ADD COLUMN nombre_paquete TEXT"); } catch(e) {}
+  // Proveedores y datos de la orden de compra (proveedor y notas)
+  await db.execute(`CREATE TABLE IF NOT EXISTS proveedores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    telefono TEXT,
+    nit TEXT,
+    contacto TEXT,
+    notas TEXT,
+    activo INTEGER DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`);
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_id INTEGER REFERENCES proveedores(id) ON DELETE SET NULL"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN proveedor_nombre TEXT"); } catch(e) {}
+  try { await db.execute("ALTER TABLE ordenes_compra ADD COLUMN notas TEXT"); } catch(e) {}
   // Mermas: costo de la pérdida + flag para decidir si se descuenta de la ganancia
   try { await db.execute("ALTER TABLE mermas ADD COLUMN costo REAL NOT NULL DEFAULT 0.0"); console.log('   🔄 Migración: columna costo agregada a mermas.'); } catch(e) {}
   try { await db.execute("ALTER TABLE mermas ADD COLUMN descontar_ganancia INTEGER DEFAULT 0"); console.log('   🔄 Migración: columna descontar_ganancia agregada a mermas.'); } catch(e) {}
