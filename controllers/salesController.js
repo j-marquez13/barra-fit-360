@@ -486,7 +486,9 @@ export async function processSale(req, res) {
             );
             const comb = parseFloat(info[0]?.cantidad_combinada) || 0;
             const sola = parseFloat(info[0]?.cantidad_sola) || 0;
-            const cantidadADescontar = comb > 0 ? comb : (sola > 0 ? sola : 1);
+            // Porciones escogidas al vender (fruta: 1 o 2); si no vienen, la cantidad configurada
+            const porciones = porcionesFruta(ins);
+            const cantidadADescontar = porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1));
 
             await descontar(ins.insumo_id, cantidadADescontar * det.cantidad);
           }
@@ -582,6 +584,12 @@ export async function processSale(req, res) {
  * Devuelve al inventario el consumo de una línea de venta antigua (sin `consumo_insumos`),
  * recalculándolo con las recetas actuales.
  */
+// Porciones de fruta escogidas al vender un batido (entero de 1 a 10); 0 si no vienen
+function porcionesFruta(ins) {
+  const n = Math.round(Number(ins && ins.porciones));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 10) : 0;
+}
+
 async function devolverConsumoLegacy(tx, det) {
   const devolver = (insumoId, cantidad) => tx.execute(
     'UPDATE insumos SET stock_actual = stock_actual + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
@@ -659,7 +667,8 @@ async function devolverConsumoLegacy(tx, det) {
       const info = await tx.query('SELECT cantidad_combinada, cantidad_sola FROM insumos WHERE id = $1', [ins.insumo_id]);
       const comb = parseFloat(info[0]?.cantidad_combinada) || 0;
       const sola = parseFloat(info[0]?.cantidad_sola) || 0;
-      await devolver(ins.insumo_id, (comb > 0 ? comb : (sola > 0 ? sola : 1)) * cantLinea);
+      const porciones = porcionesFruta(ins);
+      await devolver(ins.insumo_id, (porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1))) * cantLinea);
     }
   }
 }

@@ -4601,3 +4601,16 @@ img.brand-logo { display: block; }
   .leche-cab { display: none; }
   .leche-fila { grid-template-columns: 1fr 1fr; padding: 8px; border: 1px solid var(--border-glass); border-radius: 10px; }
 }
+
+/* Batido: porciones de fruta */
+.porc-ayuda { margin: 0 0 8px; font-size: 0.82rem; color: var(--color-muted); }
+.porc-card { cursor: pointer; user-select: none; }
+.porc-card.porc-sel { border-color: var(--primary); background: rgba(29,130,153,0.10); }
+.porc-ctl { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.porc-n { min-width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 800; background: var(--bg-sunken); border: 1px solid var(--border-glass); }
+.porc-card.porc-sel .porc-n { background: var(--primary); color: #fff; border-color: var(--primary); }
+.porc-menos { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border-glass); background: var(--bg-sunken);
+  color: var(--text-color); font-weight: 800; cursor: pointer; visibility: hidden; }
+.porc-card.porc-sel .porc-menos { visibility: visible; }
+#porc-cuenta.porc-ok { background: var(--success, #16a34a); color: #fff; }

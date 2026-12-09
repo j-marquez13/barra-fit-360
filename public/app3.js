@@ -1154,6 +1154,62 @@ function resumenOpcionesBatido() {
     .map(c => `${emojiBatido(c.dataset.nombre)} ${c.dataset.nombre}`).join(' · ');
 }
 
+// Batido: porciones de fruta que lleva (se escogen al vender: 2 de una o 1 de cada)
+const PORCIONES_FRUTA_BATIDO = 2;
+// "Fresas (65GR)" -> "Fresas"
+const nombreCortoFruta = (n) => nombreBonito(String(n || '').replace(/\(.*?\)/g, '').trim());
+
+function cardFruta(ins) {
+  const stock = parseFloat(ins.stock_actual) || 0;
+  const agotado = stock < 1;
+  return `
+    <div class="batido-option porc-card ${agotado ? 'batido-option-disabled' : ''}" data-id="${ins.id}" data-stock="${stock}"
+      ${agotado ? '' : `onclick="sumarPorcion(${ins.id}, 1)"`} role="button">
+      <span class="batido-option-body">
+        <span class="batido-option-name">${emojiBatido(ins.nombre)} ${escHtml(nombreCortoFruta(ins.nombre))}</span>
+        <span class="batido-option-sub">${agotado ? 'Agotado' : 'Stock ' + stock.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+      </span>
+      <span class="porc-ctl">
+        <button type="button" class="porc-menos" onclick="event.stopPropagation(); sumarPorcion(${ins.id}, -1)" aria-label="Quitar una porción">−</button>
+        <span class="porc-n" id="porc-n-${ins.id}">0</span>
+      </span>
+    </div>`;
+}
+
+window.sumarPorcion = function (id, delta) {
+  const porc = window._porcionesFruta || (window._porcionesFruta = {});
+  const max = window._maxPorcionesFruta || PORCIONES_FRUTA_BATIDO;
+  const total = Object.values(porc).reduce((a, b) => a + b, 0);
+  const actual = porc[id] || 0;
+  const card = document.querySelector(`.porc-card[data-id="${id}"]`);
+  const stock = card ? parseFloat(card.dataset.stock) || 0 : 0;
+  if (delta > 0) {
+    if (total >= max) {
+      // Ya están completas: si es una sola fruta distinta, se cambia por esta
+      if (actual === 0 && Object.keys(porc).filter(k => porc[k] > 0).length === 1 && max <= stock) {
+        for (const k of Object.keys(porc)) porc[k] = 0;
+        porc[id] = Math.min(max, Math.floor(stock));
+      } else { showToast(`El batido lleva ${max} porciones de fruta.`, 'warning'); return; }
+    } else if (actual + 1 > stock) { showToast('No hay más stock de esa fruta.', 'warning'); return; }
+    else porc[id] = actual + 1;
+  } else {
+    porc[id] = Math.max(0, actual - 1);
+  }
+  let nuevo = 0;
+  document.querySelectorAll('.porc-card').forEach(c => {
+    const n = porc[c.dataset.id] || 0;
+    nuevo += n;
+    const el = document.getElementById('porc-n-' + c.dataset.id);
+    if (el) el.textContent = n;
+    c.classList.toggle('porc-sel', n > 0);
+  });
+  const cuenta = document.getElementById('porc-cuenta');
+  if (cuenta) {
+    cuenta.textContent = `${nuevo} / ${max} porciones`;
+    cuenta.classList.toggle('porc-ok', nuevo === max);
+  }
+};
+
 // 5. CONTROLADORES DEL CARRITO
 
 async function addToCart(productId) {
@@ -1272,7 +1328,16 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
           { titulo: 'Base líquida', icono: '🥛', items: insumosBatido.filter(i => i.es_base_liquida && !i.es_sabor_batido) },
           { titulo: 'Otros insumos', icono: '🧊', items: insumosBatido.filter(i => !i.es_sabor_batido && !i.es_base_liquida) }
         ];
-        opcionesHtml = gruposInsumos.map(g => grupoBatido(g.titulo, g.icono, g.items.map(cardInsumo))).join('');
+        // Fruta: por porciones (tocar suma 1, hasta completar las del batido)
+        window._porcionesFruta = {};
+        window._maxPorcionesFruta = PORCIONES_FRUTA_BATIDO;
+        const frutas = gruposInsumos[0].items;
+        opcionesHtml = (frutas.length ? `
+        <div class="batido-group">
+          <div class="batido-group-title">🍓 Fruta <span class="batido-count" id="porc-cuenta">0 / ${PORCIONES_FRUTA_BATIDO} porciones</span></div>
+          <p class="porc-ayuda">Toca la fruta para sumar una porción. ${prod.receta_base_id ? 'Opcional.' : `El batido lleva ${PORCIONES_FRUTA_BATIDO}: dos de una fruta o una de cada.`}</p>
+          <div class="batido-grid">${frutas.map(cardFruta).join('')}</div>
+        </div>` : '') + gruposInsumos.slice(1).map(g => grupoBatido(g.titulo, g.icono, g.items.map(cardInsumo))).join('');
       } else if (!prod.receta_base_id && tieneRecetasBase) {
         opcionesHtml = htmlOpcionesUnaFruta(basesActivas);
       }
@@ -1338,10 +1403,25 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
 
           if (esCombinado) {
             // Batido combinado: recolectar insumos manuales seleccionados
+            const porc = window._porcionesFruta || {};
+            const totalPorc = Object.values(porc).reduce((a, b) => a + b, 0);
+            if (!prod.receta_base_id && document.querySelector('.porc-card:not(.batido-option-disabled)') && totalPorc !== PORCIONES_FRUTA_BATIDO) {
+              showToast(`Elige ${PORCIONES_FRUTA_BATIDO} porciones de fruta (llevas ${totalPorc}).`, 'warning');
+              return;
+            }
+            const textos = [];
+            for (const [id, n] of Object.entries(porc)) {
+              if (!(n > 0)) continue;
+              insumosManuales.push({ insumo_id: parseInt(id), cantidad: n, porciones: n });
+              const ins = (STATE.insumos || []).find(i => i.id === parseInt(id));
+              textos.push(`${emojiBatido(ins ? ins.nombre : '')} ${nombreCortoFruta(ins ? ins.nombre : 'Fruta')} ×${n}`);
+            }
             document.querySelectorAll('.ins-manual-cb:checked').forEach(cb => {
               insumosManuales.push({ insumo_id: parseInt(cb.dataset.id), cantidad: 1 });
+              const ins = (STATE.insumos || []).find(i => i.id === parseInt(cb.dataset.id));
+              if (ins) textos.push(nombreCortoFruta(ins.nombre));
             });
-            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null });
+            STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined });
           } else if (!prod.receta_base_id && tieneRecetasBase) {
             // Batido normal con recetas base: Costo dinámico basado en las recetas
             if (document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:not(:disabled)') && !document.querySelector('.rb-opcion-cb[data-tipo="fruta"]:checked')) {
