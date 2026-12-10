@@ -22,6 +22,8 @@ import { leerConfigBolsillos, ORDEN_REPOSICION } from './bolsillosController.js'
  */
 
 export const POR_COBRAR = 'Por cobrar';
+// Con qué devuelve Reposición lo que la semana le cambió, en orden
+const CAMBIO = ['Binance', 'Bancolombia', 'Efectivo USD', 'Efectivo COP'];
 const CLAVE_EMPLEADOS = 'nomina_empleados';
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const esLunes = (f) => /^\d{4}-\d{2}-\d{2}$/.test(f || '') && new Date(f + 'T12:00:00Z').getUTCDay() === 1;
@@ -240,27 +242,67 @@ export async function calcularSemana(semana) {
   }
   movs.sort((a, b) => a.t - b.t);
 
-  // Abonos (cobro de fiado): entra plata y baja lo por cobrar. Primero devuelven lo de Reposición.
+  // Abonos (cobro de fiado): entra plata y baja lo por cobrar, donde esté esa deuda:
+  //  - ventas a crédito de esta semana → la semana
+  //  - ventas de semanas ya cerradas aquí → Reposición, que se quedó con ese "por cobrar"
+  //  - deudas viejas → aparte ("Control nuevo stock" del Excel): no tocan la semana ni Reposición
   const abonos = new Map();
   for (const a of await db.query(`SELECT pa.abono_id, pa.metodo_pago, pa.monto_original, pa.monto_base, pa.fecha, c.nombre
     FROM pagos_abonos pa JOIN abonos_credito ab ON ab.id = pa.abono_id LEFT JOIN clientes c ON c.id = ab.cliente_id WHERE ${enRango('pa.fecha')}`, rango)) {
     const x = ms(a.fecha);
     if (!dentro(x)) continue;
     const id = Number(a.abono_id);
-    const g = abonos.get(id) || { t: x, nombre: a.nombre, total: 0, montos: {} };
+    const g = abonos.get(id) || { t: x, nombre: a.nombre, total: 0, montos: {}, semana: 0, cerradas: 0 };
     g.total += num(a.monto_base);
     if (de.has(a.metodo_pago)) g.montos[a.metodo_pago] = (g.montos[a.metodo_pago] || 0) - num(a.monto_original);
     abonos.set(id, g);
   }
+  if (abonos.size) {
+    const primera = (await db.query("SELECT MIN(semana) AS s FROM flujo_semanas WHERE estado = 'cerrada'"))[0]?.s;
+    const desdePrimera = primera ? await corte(primera) : null;
+    for (const p of await db.query(`SELECT ap.abono_id, ap.monto_cop, v.fecha FROM abonos_aplicaciones ap JOIN ventas v ON v.id = ap.ref_id
+      WHERE ap.tipo = 'venta' AND ap.abono_id IN (${[...abonos.keys()].join(', ')})`)) {
+      const g = abonos.get(Number(p.abono_id)), x = ms(p.fecha);
+      if (dentro(x)) g.semana += num(p.monto_cop);
+      else if (desdePrimera !== null && x >= desdePrimera) g.cerradas += num(p.monto_cop);
+    }
+  }
   let cobrarRep = Math.max(0, saldoInicial[POR_COBRAR]);
   for (const [id, a] of [...abonos].sort((x, y) => x[1].t - y[1].t)) {
-    const r = a.total > 0 ? Math.min(cobrarRep, a.total) / a.total : 0;
-    cobrarRep -= a.total * r;
-    for (const [bolsillo, parte] of [['reposicion', r], ['semana', 1 - r]]) {
-      if (parte < 1e-9) continue;
-      const montos = Object.fromEntries(Object.entries(a.montos).map(([c, v]) => [c, v * parte]));
-      montos[POR_COBRAR] = a.total * parte;
+    if (!(a.total > 0)) continue;
+    const enSemana = Math.min(a.semana, a.total);
+    // Si el saldo inicial se escribió a mano, no se sabe de qué ventas es su "por cobrar": vale cualquier deuda
+    const enRep = Math.min(cobrarRep, r0 ? a.cerradas : a.total - enSemana, a.total - enSemana);
+    cobrarRep -= enRep;
+    for (const [bolsillo, monto] of [['reposicion', enRep], ['semana', enSemana], ['aparte', a.total - enRep - enSemana]]) {
+      if (monto < 0.01) continue;
+      const montos = Object.fromEntries(Object.entries(a.montos).map(([c, v]) => [c, v * monto / a.total]));
+      if (bolsillo !== 'aparte') montos[POR_COBRAR] = monto;
       movs.push({ clave: 'b' + id + bolsillo[0], t: a.t, bolsillo, tipo: 'Cobro fiado', fijo: true, concepto: a.nombre || 'Cliente', montos });
+    }
+  }
+  movs.sort((a, b) => a.t - b.t);
+
+  // Intercambio automático: si se compra mercancía con una moneda que Reposición no tiene (ej. bolívares),
+  // la pone la semana y Reposición se la devuelve con otra cuenta, en el orden de CAMBIO. Nadie gana ni pierde.
+  const haber = { ...saldoInicial };
+  let sinCubrir = 0;
+  for (const m of movs.filter(x => x.bolsillo === 'reposicion')) {
+    for (const [c, v] of Object.entries(m.montos)) haber[c] -= v;
+    if (m.tipo !== 'Inventario') continue;
+    for (const c of Object.keys(m.montos)) {
+      const f = de.get(c).f;
+      let falta = Math.max(0, -haber[c]) * f; // en pesos
+      for (const o of CAMBIO) {
+        const fo = de.get(o)?.f;
+        if (o === c || falta < 1 || !(fo > 0) || !(haber[o] > 0)) continue;
+        const cop = Math.min(falta, haber[o] * fo);
+        falta -= cop; haber[o] -= cop / fo; haber[c] += cop / f;
+        const base = { t: m.t, tipo: 'Intercambio', fijo: true };
+        movs.push({ ...base, clave: 'i' + m.clave + o, bolsillo: 'reposicion', concepto: `${c} de la semana por ${o}: ${m.concepto}`, montos: { [o]: cop / fo, [c]: -cop / f } });
+        movs.push({ ...base, clave: 'j' + m.clave + o, bolsillo: 'semana', concepto: `${c} para reposición por ${o}: ${m.concepto}`, montos: { [c]: cop / f, [o]: -cop / fo } });
+      }
+      if (falta >= 1) sinCubrir = Math.max(sinCubrir, falta);
     }
   }
   movs.sort((a, b) => a.t - b.t);
@@ -291,7 +333,7 @@ export async function calcularSemana(semana) {
   }
 
   const sale = { semana: cero(), reposicion: cero() };
-  for (const m of movs) if (!m.anterior) for (const [c, v] of Object.entries(m.montos)) sale[m.bolsillo][c] += v;
+  for (const m of movs) if (!m.anterior && sale[m.bolsillo]) for (const [c, v] of Object.entries(m.montos)) sale[m.bolsillo][c] += v;
   const suma = (f) => movs.filter(m => !m.anterior && f(m)).reduce((s, m) => s + m.cop, 0);
 
   // ---------- 4. Nómina ----------
@@ -353,6 +395,7 @@ export async function calcularSemana(semana) {
   if (cuentas.some(c => !(c.f > 0))) avisos.push('Falta la tasa del dólar o del bolívar: escríbela arriba.');
   if (!r0 && !Object.keys(datos.saldo_inicial || {}).length) avisos.push(previa ? 'La semana anterior no está cerrada. Ciérrala primero, o escribe el saldo con que arranca Reposición.' : 'Es la primera semana: escribe el saldo con que arranca Reposición en cada cuenta.');
   if (inventario === null && !escrito && inicio !== null) avisos.push('De esta semana no quedó guardado el costo de reposición del inventario: escríbelo en "Reposición de la semana".');
+  if (sinCubrir > 0 && Object.values(saldoInicial).some(v => v > 0)) avisos.push(`Las compras pasaron lo que había en Reposición: faltaron $${Math.round(sinCubrir).toLocaleString('es-CO')}. Revisa el saldo inicial y las compras.`);
   if (adelantosSinNombre > 0.5 && empleados.length) avisos.push('Hay pagos de nómina sin empleado: elige de quién es cada uno en Pagos de la semana.');
 
   return {

@@ -227,7 +227,14 @@ function semReposicion(d) {
     semMonto(c.reposicion.compras, c.moneda), `<strong>${fmtCuenta(c.reposicion.saldo, c.moneda)}</strong>`,
     c.cuenta === COBRAR ? '' : semInput('contado_reposicion|' + c.cuenta, c.reposicion.contado, 'Contado de reposición en ' + c.cuenta), semDif(c.reposicion.diferencia, c.moneda), semPesos(c.reposicion.saldo * c.a_cop)])).join('')
     + semFila(['Total en pesos', semPesos(d.control.reduce((s, c) => s + c.reposicion.inicial * c.a_cop, 0)), semPesos(d.control.reduce((s, c) => s + c.reposicion.compras * c.a_cop, 0)), '', '', '', semPesos(d.reposicion_semana.en_reposicion)], 'tes-saldo-fila'));
-  return `<h4 class="bol-subtitulo">Plata para el mercado</h4><p class="text-muted sem-chico">El saldo inicial es lo que se dejó para mercado en el cierre anterior.</p>${tabla}${semPagos('reposicion')}`;
+  // "Control nuevo stock": abonos de deudas viejas, por cuenta
+  const viejos = d.movimientos.filter(m => m.bolsillo === 'aparte');
+  const ctas = d.cuentas.filter(c => viejos.some(m => !semNada(m.montos[c.nombre])));
+  const nuevoStock = viejos.length ? `<h4 class="bol-subtitulo">Control nuevo stock: abonos de deudas viejas</h4>
+    <p class="text-muted sem-chico">Son ventas de antes: esta plata está en tus cuentas, pero no cuenta en la semana ni en Reposición.</p>
+    ${semTabla(['Fecha y cliente', ...ctas.map(c => semNombre(c.nombre))], viejos.map(m => semFila([`${semDia(m.dia)} · ${escHtml(m.concepto)}`, ...ctas.map(c => semMonto(-(m.montos[c.nombre] || 0), c.moneda))])).join('')
+      + semFila(['Total', ...ctas.map(c => fmtCuenta(viejos.reduce((s, m) => s - (m.montos[c.nombre] || 0), 0), c.moneda))], 'tes-saldo-fila'))}` : '';
+  return `<h4 class="bol-subtitulo">Plata para el mercado</h4><p class="text-muted sem-chico">El saldo inicial es lo que se dejó para mercado en el cierre anterior.</p>${tabla}${semPagos('reposicion')}${nuevoStock}`;
 }
 
 function semNomina(d) {

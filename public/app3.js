@@ -5514,7 +5514,7 @@ function pintarBolsillos() {
 // Registrar un gasto o compra de un bolsillo (sale de la cuenta elegida y de ese bolsillo).
 // Es el mismo registro de gastos de "Caja y Gastos", con el bolsillo ya puesto.
 const CATEGORIAS_GASTO_BOLSILLO = {
-  reposicion: [['REPOSICION', 'Compra de inventario (productos, insumos, bebidas)'], ['FIJO', 'Fijo'], ['EXTRA', 'Extra'], ['NOMINA', 'Nómina'], ['GASTOS', 'Otro gasto']],
+  reposicion: [['REPOSICION', 'Compra de inventario (productos, insumos, bebidas)']], // de Reposición solo sale mercancía
   ganancia: [['FIJO', 'Fijo'], ['EXTRA', 'Extra'], ['NOMINA', 'Nómina'], ['GASTOS', 'Otro gasto'], ['REPOSICION', 'Compra de inventario']]
 };
 window.showGastoBolsilloModal = function (bolsillo) {
@@ -5563,7 +5563,7 @@ window.showGastoBolsilloModal = function (bolsillo) {
     document.getElementById('gb-monto-label').textContent = `Monto${s ? ` (en ${s.moneda})` : ' (en COP)'}`;
     const k = bolsillo === 'reposicion' ? 'rep' : 'gan';
     document.getElementById('gb-info').innerHTML = s
-      ? `En <strong>${escHtml(s.cuenta)}</strong> hay ${fmtCuenta(s.fin[k], s.moneda)} de ${nombre}.`
+      ? `En <strong>${escHtml(s.cuenta)}</strong> hay ${fmtCuenta(s.fin[k], s.moneda)} de ${nombre}.${fluTab === 'semana' && k === 'rep' ? ' Si no alcanza, lo pone la semana y Reposición se lo devuelve solo: primero de Binance, luego Bancolombia, dólares y pesos.' : ''}`
       : 'Lo paga el dueño de su bolsillo: no sale de ninguna cuenta.';
   };
   document.getElementById('gb-cuenta').addEventListener('change', info);

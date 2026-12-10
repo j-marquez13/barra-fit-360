@@ -60,6 +60,9 @@ await gasto('2026-11-18', 'NOMINA', 'Adelanto a Ana', 10000);
 await gasto('2026-11-18', 'REPOSICION', 'Leche', 30000);
 await gasto('2026-11-18', 'GASTOS', 'Taxi pagado con reposición', 5000, 'reposicion');
 const abono = await ins('abonos_credito', { cliente_id: cliente, monto_total_cop: 6000, fecha: f('2026-11-19', '12:00') });
+// 4.000 pagan la venta a crédito de esta semana; los otros 2.000, lo por cobrar con que arrancó Reposición
+const aCredito = (await db.query("SELECT venta_id FROM pagos_ventas WHERE metodo_pago = 'Crédito'"))[0].venta_id;
+await ins('abonos_aplicaciones', { abono_id: abono, tipo: 'venta', ref_id: aCredito, monto_cop: 4000 });
 await ins('pagos_abonos', { abono_id: abono, metodo_pago: 'Efectivo COP', moneda: 'COP', monto_original: 6000, monto_base: 6000, fecha: f('2026-11-19', '12:00') });
 await ins('movimientos_tesoreria', { cuenta_origen: 'Efectivo COP', cuenta_destino: 'Efectivo USD', monto_origen: 4000, monto_destino: 1, motivo: 'cambio', fecha: f('2026-11-19', '13:00') });
 await ins('ajustes_tesoreria', { cuenta: 'Efectivo COP', tipo: 'retiro', monto: -15000, motivo: 'Retiro', fecha: f('2026-11-20', '13:00') });
@@ -129,6 +132,33 @@ check('reabrir la última cerrada', x.status === 200 && x.data.cerrada === false
 check('reabierta: la venta anulada después sigue contando en su semana', near(x.data.resultado.ventas, 190000), x.data.resultado);
 x = await llamar(sem.getSemana, {}, { semana: '2026-11-18' });
 check('la semana debe empezar un lunes', x.status === 400, x);
+
+// Intercambio automático y abonos de deudas viejas (semana propia, sin tocar las de arriba)
+{
+  const Z = '2026-10-05', z2 = '2026-10-12';
+  await turno(Z, 'Tarde', '14:00', '22:00'); await turno(z2, 'Mañana', '06:00', '13:00');
+  await venta(Z, '15:00', 0, [['Efectivo COP', 9000]]);
+  await llamar(sem.guardarSemana, { semana: Z, cambios: { tasa: { USD: 4000, VES: 100 }, saldo_inicial: { Binance: 10, Bancolombia: 30000, 'Efectivo USD': 5, 'Efectivo COP': 50000 } } });
+  const comprar = (monto, descripcion) => ins('gastos', { categoria: 'REPOSICION', descripcion, monto, moneda: 'VES', tasa_cambio: 100, monto_cop: monto * 100, metodo_pago: 'Pago Móvil', fecha: f('2026-10-07', '12:00') });
+  const ver = async () => (await llamar(sem.getSemana, {}, { semana: Z })).data;
+  await comprar(300, 'Coca Cola'); // 30.000 pesos en bolívares: alcanza con Binance (40.000)
+  let z = await ver(), k = (c) => cta(z, c);
+  check('intercambio: los bolívares los pone la semana', near(k('Pago Móvil').semana.saldo, -300) && near(k('Pago Móvil').reposicion.saldo, 0), z.control);
+  check('intercambio: Reposición devuelve con Binance', near(k('Binance').reposicion.saldo, 2.5) && near(k('Binance').semana.saldo, 7.5) && near(k('Bancolombia').reposicion.saldo, 30000), z.control);
+  check('intercambio: Reposición baja justo el costo de la compra y la ganancia no cambia', near(z.reposicion_semana.en_reposicion, 140000 - 30000) && near(z.resultado.otros, 0, 1), z.resultado);
+  await comprar(500, 'Leche'); // 50.000: Binance 10.000, Bancolombia 30.000, dólares 10.000
+  z = await ver();
+  check('intercambio: sigue con Bancolombia, dólares y pesos', near(k('Binance').reposicion.saldo, 0) && near(k('Bancolombia').reposicion.saldo, 0) && near(k('Efectivo USD').reposicion.saldo, 2.5) && near(k('Efectivo COP').reposicion.saldo, 50000), z.control);
+  await comprar(700, 'Proteína'); // 70.000 y solo quedan 60.000
+  z = await ver();
+  check('intercambio: avisa si no alcanza', z.avisos.some(a => /faltaron \$10.000/.test(a)), z.avisos);
+  // Abono de una venta de antes: la plata no entra en la semana
+  const antes = k('Efectivo COP').semana.saldo;
+  const ab = await ins('abonos_credito', { cliente_id: cliente, monto_total_cop: 8000, fecha: f('2026-10-08', '12:00') });
+  await ins('pagos_abonos', { abono_id: ab, metodo_pago: 'Efectivo COP', moneda: 'COP', monto_original: 8000, monto_base: 8000, fecha: f('2026-10-08', '12:00') });
+  z = await ver();
+  check('abono de deuda vieja: queda aparte', near(k('Efectivo COP').semana.saldo, antes) && near(k('Por cobrar').semana.saldo, 0) && z.movimientos.some(m => m.bolsillo === 'aparte' && near(m.montos['Efectivo COP'], -8000)), z.control);
+}
 
 // Reposición de la semana = "Costo Reposición" del inventario. Se arma la semana que terminó este lunes.
 {
