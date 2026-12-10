@@ -5,8 +5,9 @@ import { leerConfigBolsillos, ORDEN_REPOSICION } from './bolsillosController.js'
 /**
  * CIERRE DE LA SEMANA (reemplaza el Excel "FORMATO FLUJOS Y CIERRE SEMANAL").
  *
- * La semana va del LUNES EN LA TARDE al LUNES EN LA MAÑANA siguiente: se cierra el lunes de día.
- * Se identifica por la fecha de su lunes de inicio. La plata de la semana queda entera y se
+ * La semana va de LUNES A DOMINGO y se cierra el lunes. Si una termina otro día (o solo con el turno
+ * de la mañana) se escoge en la pantalla, y la siguiente arranca justo después.
+ * Se identifica por la fecha de su lunes. La plata de la semana queda entera y se
  * reparte UNA vez, al cerrar: para mercado, pagos pendientes (nómina) y ganancia.
  *
  *  - Ingresos: ventas por turno y por cuenta (el crédito es "Por cobrar").
@@ -50,28 +51,36 @@ async function leerFila(semana) {
   return { ...f, datos: json(f.datos) || {}, resumen: json(f.resumen), cerrada: f.estado === 'cerrada' };
 }
 
+// Con qué día y turno termina una semana: el domingo completo, salvo que se haya escogido otra fecha
+// en la pantalla (datos.termina = { dia, turno: 'todo' | 'Mañana' }).
+const terminaDe = (semana, fila) => fila?.datos?.termina || fila?.resumen?.termina || { dia: masDias(semana, 6), turno: 'todo' };
+
 /**
- * Momento en que termina una semana y empieza la otra en ese lunes: al abrir el turno de la tarde
- * o, si no hubo, al cerrar el de la mañana. null = todavía no ha llegado.
- * Si la semana anterior ya se cerró, vale el momento que quedó guardado en ese cierre.
+ * Momento en que termina una semana y empieza la otra. `lunes` es el de la que empieza; manda la fecha
+ * de la anterior. null = todavía no ha llegado. Si la anterior ya se cerró, vale el momento guardado.
+ *  - "todo": al acabar ese día (o al cerrar el turno que se pasó de medianoche).
+ *  - "Mañana": al abrir el turno de la tarde de ese día o, si no hubo, al cerrar el de la mañana.
  */
 async function corte(lunes) {
   const previa = await leerFila(masDias(lunes, -7));
   if (previa?.cerrada && previa.fin_ms) return Number(previa.fin_ms);
+  const { dia, turno } = terminaDe(masDias(lunes, -7), previa);
   const hoy = localDate();
-  if (lunes > hoy) return null;
+  if (dia > hoy || (dia === hoy && turno === 'todo')) return null;
   const ses = (await db.query('SELECT id, turno, fecha_apertura, fecha_cierre FROM sesiones_caja WHERE fecha_apertura >= $1 AND fecha_apertura < $2',
-    [marcaLocal(lunes, '00:00:00'), marcaLocal(masDias(lunes, 1), '00:00:00')])).sort((a, b) => ms(a.fecha_apertura) - ms(b.fecha_apertura));
-  const tarde = ses.find(s => !esManana(s.turno));
+    [marcaLocal(dia, '00:00:00'), marcaLocal(masDias(dia, 1), '00:00:00')])).sort((a, b) => ms(a.fecha_apertura) - ms(b.fecha_apertura));
+  const tarde = turno === 'Mañana' ? ses.find(s => !esManana(s.turno)) : null;
   if (tarde) return ms(tarde.fecha_apertura);
   if (ses.some(s => !s.fecha_cierre)) return null;
-  if (ses.length) return Math.max(...ses.map(s => ms(s.fecha_cierre))) + 1;
-  return lunes === hoy ? null : ms(lunes + 'T14:00:00');
+  const ultimo = ses.length ? Math.max(...ses.map(s => ms(s.fecha_cierre))) + 1 : 0;
+  if (turno === 'todo') return Math.max(ms(masDias(dia, 1) + 'T00:00:00'), ultimo);
+  return ultimo || (dia === hoy ? null : ms(dia + 'T14:00:00'));
 }
 
 async function semanaActual() {
   const lunes = lunesDe(localDate());
-  return (await corte(lunes)) === null ? masDias(lunes, -7) : lunes;
+  for (const s of [masDias(lunes, 7), lunes]) { const c = await corte(s); if (c !== null && c <= Date.now()) return s; }
+  return masDias(lunes, -7);
 }
 
 // "Costo Reposición" de Inventario: lo que falta de cada insumo para llegar a su stock fijo, por su costo
@@ -87,9 +96,9 @@ const aperturasDesde = async (t) => (await db.query('SELECT fecha_apertura FROM 
  * reposición del inventario en ese momento: es el dato del cierre de la semana que acaba de terminar.
  */
 export async function guardarInventarioSemana() {
-  const lunes = lunesDe(localDate()), inicio = await corte(lunes);
+  const actual = await semanaActual(), inicio = await corte(actual);
   if (inicio === null || await aperturasDesde(inicio) !== 1) return;
-  const semana = masDias(lunes, -7), fila = await leerFila(semana);
+  const semana = masDias(actual, -7), fila = await leerFila(semana);
   if (fila?.cerrada || fila?.datos.inventario) return;
   await guardarFila(semana, { estado: 'abierta', datos: JSON.stringify({ ...(fila?.datos || {}), inventario: { valor: await costoReposicion(), en: new Date().toISOString() } }) });
 }
@@ -134,7 +143,7 @@ export async function calcularSemana(semana) {
   const fin = await corte(masDias(semana, 7));
   const dentro = (t) => t !== null && inicio !== null && t >= inicio && (fin === null || t < fin);
   // Se trae un margen de días y se filtra por la hora exacta del corte
-  const desdeBD = marcaLocal(semana, '00:00:00'), hastaBD = marcaLocal(masDias(semana, 9), '00:00:00');
+  const desdeBD = marcaLocal(inicio === null ? semana : diaLocal(inicio), '00:00:00'), hastaBD = marcaLocal(masDias(fin === null ? masDias(semana, 13) : diaLocal(fin), 1), '00:00:00');
   const enRango = (col) => `${col} >= $1 AND ${col} < $2`;
   const rango = [desdeBD, hastaBD];
 
@@ -391,7 +400,7 @@ export async function calcularSemana(semana) {
   const mermas = listaMermas.reduce((s, m) => s + m.costo, 0);
 
   const avisos = [];
-  if (inicio === null) avisos.push('Esta semana todavía no empieza: arranca el lunes al abrir el turno de la tarde.');
+  if (inicio === null) avisos.push('Esta semana todavía no empieza: arranca cuando termine la anterior.');
   if (cuentas.some(c => !(c.f > 0))) avisos.push('Falta la tasa del dólar o del bolívar: escríbela arriba.');
   if (!r0 && !Object.keys(datos.saldo_inicial || {}).length) avisos.push(previa ? 'La semana anterior no está cerrada. Ciérrala primero, o escribe el saldo con que arranca Reposición.' : 'Es la primera semana: escribe el saldo con que arranca Reposición en cada cuenta.');
   if (inventario === null && !escrito && inicio !== null) avisos.push('De esta semana no quedó guardado el costo de reposición del inventario: escríbelo en "Reposición de la semana".');
@@ -399,7 +408,7 @@ export async function calcularSemana(semana) {
   if (adelantosSinNombre > 0.5 && empleados.length) avisos.push('Hay pagos de nómina sin empleado: elige de quién es cada uno en Pagos de la semana.');
 
   return {
-    semana, cerrada: false, terminada: fin !== null, inicio_ms: inicio, fin_ms: fin, hasta: masDias(semana, 7),
+    semana, cerrada: false, terminada: fin !== null, inicio_ms: inicio, fin_ms: fin, antes: terminaDe(masDias(semana, -7), previa), termina: terminaDe(semana, fila),
     cuentas: cuentas.map(c => ({ nombre: c.nombre, moneda: c.moneda, a_cop: c.f })), tasa, turnos, control,
     movimientos: movs.map(m => ({ clave: m.clave, dia: diaLocal(m.t), bolsillo: m.bolsillo, tipo: m.tipo, concepto: m.concepto, montos: m.montos, cop: m.cop, asignado: m.asignado, anterior: m.anterior, fijo: !!m.fijo })),
     saldo_inicial_editable: !r0, empleados,
@@ -453,6 +462,7 @@ function limpiarDatos(d, cuentas) {
       sal.nomina[String(id).slice(0, 40)] = f;
     }
   }
+  if (d.termina?.dia) sal.termina = { dia: String(d.termina.dia).slice(0, 10), turno: d.termina.turno === 'Mañana' ? 'Mañana' : 'todo' };
   if (d.inventario) sal.inventario = { valor: num(d.inventario.valor), en: String(d.inventario.en || '') };
   if (d.notas) sal.notas = String(d.notas).slice(0, 1000);
   return sal;
@@ -469,6 +479,11 @@ export const guardarSemana = responder('guardar la semana', async (req) => {
   const semana = semanaPedida(req.body?.semana);
   const fila = await leerFila(semana);
   if (fila?.cerrada) throw error('Esta semana ya está cerrada. Reábrela para cambiarla.', 409);
+  const termina = req.body.cambios?.termina;
+  if (termina) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(termina.dia || '') || termina.dia < semana || termina.dia > masDias(semana, 12)) throw error('La semana debe terminar entre su lunes y el sábado de la semana siguiente.');
+    if ((await leerFila(masDias(semana, 7)))?.cerrada) throw error('La semana siguiente ya está cerrada: no se puede cambiar dónde empieza.', 409);
+  }
   const cuentas = (await db.query('SELECT nombre FROM cuentas_bancarias')).map(c => c.nombre);
   const datos = limpiarDatos({ ...(fila?.datos || {}), ...(req.body.cambios || {}), inventario: fila?.datos.inventario }, cuentas);
   await guardarFila(semana, { datos: JSON.stringify(datos), estado: 'abierta' });
@@ -480,7 +495,7 @@ export const cerrarSemana = responder('cerrar la semana', async (req) => {
   const semana = semanaPedida(req.body?.semana);
   const r = await calcularSemana(semana);
   if (r.cerrada) throw error('Esta semana ya está cerrada.', 409);
-  if (!r.terminada) throw error('La semana todavía no termina: se cierra el lunes, después de cerrar el turno de la mañana.');
+  if (!r.terminada) throw error('La semana todavía no termina. Si ya terminó, cambia arriba la fecha en que termina.');
   if (r.cuentas.some(c => !(c.a_cop > 0))) throw error('Falta la tasa del dólar o del bolívar.');
   const pesos = (v) => '$' + Math.round(v).toLocaleString('es-CO');
   if (Math.abs(r.reparto.mercado_cop - r.reposicion_semana.valor) > 100) throw error(`Para mercado repartiste ${pesos(r.reparto.mercado_cop)} y deben ser ${pesos(r.reposicion_semana.valor)}. Corrige el reparto o baja la reposición de la semana.`);

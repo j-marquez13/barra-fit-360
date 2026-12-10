@@ -1,6 +1,6 @@
 // ============================================
 // FLUJOS → CIERRE DE LA SEMANA (reemplaza el Excel "Formato flujos y cierre semanal").
-// De lunes en la tarde a lunes en la mañana. Las pestañas son las hojas del Excel de Barra Fit:
+// De lunes a domingo; si una semana termina otro día se escoge arriba. Las pestañas son las hojas del Excel de Barra Fit:
 // Cierre · Ingresos · Pagos · Reposición · Venta-Costo-Ganancia (Nómina solo si hay empleados). El cálculo lo hace semanaController.js;
 // aquí cada casilla que se cambia se guarda sola y el servidor devuelve todo recalculado.
 // ============================================
@@ -28,6 +28,9 @@ const semDia = (f, conMes = true) => {
   return `${s} ${f.slice(8, 10)}${conMes ? '/' + f.slice(5, 7) : ''}`;
 };
 const semSumar = (f, n) => { const d = new Date(f + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+// "lun 30/11 tarde → lun 07/12": arranca justo después de donde terminó la anterior
+const semTitulo = (d) => `${d.antes.turno === 'Mañana' ? semDia(d.antes.dia) + ' tarde' : semDia(semSumar(d.antes.dia, 1))} → ${semDia(d.termina.dia)}${d.termina.turno === 'Mañana' ? ' mañana' : ''}`;
+window.semTermina = () => semGuardar({ termina: { dia: document.getElementById('sem-fin').value, turno: document.getElementById('sem-fin-turno').value } });
 const semPesos = (v) => fmtCuenta(Math.round(Number(v) || 0), 'COP');
 const semNada = (v) => Math.abs(Number(v) || 0) < 0.005;
 const semMonto = (v, moneda) => semNada(v) ? '' : fmtCuenta(v, moneda);
@@ -149,17 +152,18 @@ function pintarSemana() {
     : d.terminada ? '<span class="status-pill status-warn">Lista para cerrar</span>' : '<span class="status-pill status-warn">En curso</span>';
   const boton = d.cerrada
     ? (d.se_puede_reabrir && esAdminTes() ? '<button class="action-btn" onclick="semReabrir()"><i data-lucide="lock-open"></i> Reabrir</button>' : '')
-    : `<button class="action-btn btn-success" onclick="semCerrar()" ${d.terminada ? '' : 'disabled title="Se cierra el lunes, después del turno de la mañana"'}><i data-lucide="lock"></i> Cerrar semana</button>`;
+    : `<button class="action-btn btn-success" onclick="semCerrar()" ${d.terminada ? '' : 'disabled title="Se puede cerrar cuando termine la semana"'}><i data-lucide="lock"></i> Cerrar semana</button>`;
 
   cont.innerHTML = `
     <div class="sem-cab">
       <div class="sem-nav">
         <button class="action-btn" aria-label="Semana anterior" onclick="loadSemana('${semSumar(d.semana, -7)}')"><i data-lucide="chevron-left"></i></button>
-        <div><strong>${semDia(d.semana)} tarde → ${semDia(d.hasta)} mañana</strong> ${estado}
+        <div><strong>${semTitulo(d)}</strong> ${estado}
           ${d.cerrada ? `<div class="text-muted sem-chico">Cerró ${escHtml(d.cerrado_por || '')} el ${new Date(d.cerrado_en).toLocaleString('es-VE', { dateStyle: 'short', timeStyle: 'short' })}</div>` : ''}</div>
         <button class="action-btn" aria-label="Semana siguiente" ${esActual ? 'disabled' : ''} onclick="loadSemana('${semSumar(d.semana, 7)}')"><i data-lucide="chevron-right"></i></button>
       </div>
-      <div class="sem-tasas"><label>Tasa $ ${semInput('tasa|USD', d.tasa.USD, 'Pesos por un dólar')}</label><label>Tasa Bs ${semInput('tasa|VES', d.tasa.VES, 'Pesos por un bolívar')}</label>${boton}</div>
+      <div class="sem-tasas">${d.cerrada ? '' : `<label>Termina <input type="date" id="sem-fin" class="bol-input" data-sem="fin" value="${d.termina.dia}" min="${d.semana}" max="${semSumar(d.semana, 12)}" onchange="semTermina()"></label>
+        <select id="sem-fin-turno" class="bol-input" data-sem="fin-turno" aria-label="¿Hasta qué turno de ese día?" onchange="semTermina()"><option value="todo">todo el día</option><option value="Mañana" ${d.termina.turno === 'Mañana' ? 'selected' : ''}>solo la mañana</option></select>`}<label>Tasa $ ${semInput('tasa|USD', d.tasa.USD, 'Pesos por un dólar')}</label><label>Tasa Bs ${semInput('tasa|VES', d.tasa.VES, 'Pesos por un bolívar')}</label>${boton}</div>
     </div>
     ${d.avisos.map(a => `<div class="inv-aviso sem-aviso">${escHtml(a)}</div>`).join('')}
     <div class="bol-tarjetas">
@@ -303,7 +307,7 @@ window.semCerrar = async function () {
   await semGuardando;
   const d = semDatos;
   openGenericModal('Cerrar la semana', `
-    <p>${semDia(d.semana)} tarde → ${semDia(d.hasta)} mañana</p>
+    <p>${semTitulo(d)}</p>
     ${semTabla(['', 'Pesos'], semFila(['Para mercado', semPesos(d.reparto.mercado_cop)]) + semFila(['Pagos pendientes', semPesos(d.reparto.pendiente_cop)]) + semFila(['Queda ganancia', semPesos(d.reparto.ganancia_cop)], 'tes-saldo-fila'))}
     <p class="text-muted" style="margin-top:10px;">La semana queda guardada y la siguiente arranca con lo que dejas para mercado. El cierre no mueve plata de las cuentas.</p>`, async () => {
     DOM.btnSubmitGeneric.disabled = true;

@@ -33,6 +33,11 @@ const llamar = async (h, body, query = {}) => {
 };
 const [A, B, C] = ['2026-11-16', '2026-11-23', '2026-11-30'];
 
+// Estas semanas terminan el lunes con el turno de la mañana (lo normal es el domingo; se prueba más abajo)
+for (const s of ['2026-09-28', '2026-10-05', '2026-11-09', A, B]) {
+  const fin = new Date(Date.parse(s + 'T12:00:00Z') + 7 * 86400000).toISOString().slice(0, 10);
+  await db.execute("INSERT INTO flujo_semanas (semana, estado, datos) VALUES ($1, 'abierta', $2)", [s, JSON.stringify({ termina: { dia: fin, turno: 'Mañana' } })]);
+}
 await ins('tasas_cambio', { fecha: A, usd: 4000, ves: 100 });
 const usuario = (await db.query('SELECT id FROM usuarios LIMIT 1'))[0].id;
 const cliente = await ins('clientes', { nombre: 'Cliente Semana', identificacion: 'CS1' });
@@ -132,6 +137,24 @@ check('reabrir la última cerrada', x.status === 200 && x.data.cerrada === false
 check('reabierta: la venta anulada después sigue contando en su semana', near(x.data.resultado.ventas, 190000), x.data.resultado);
 x = await llamar(sem.getSemana, {}, { semana: '2026-11-18' });
 check('la semana debe empezar un lunes', x.status === 400, x);
+
+// Fechas: una semana se alarga hasta el lunes completo, la otra va de martes a domingo y la tercera es normal
+{
+  const [w1, w2, w3] = ['2026-08-03', '2026-08-10', '2026-08-17'];
+  for (const [dia, monto] of [['2026-08-09', 1], ['2026-08-10', 10], ['2026-08-11', 100], ['2026-08-16', 1000], ['2026-08-17', 10000]]) {
+    await turno(dia, 'Mañana', '07:00', '13:00'); await turno(dia, 'Tarde', '14:00', '19:00');
+    await venta(dia, '08:00', 0, [['Efectivo COP', monto]]); await venta(dia, '15:00', 0, [['Efectivo COP', monto]]);
+  }
+  const total = async (s) => (await llamar(sem.getSemana, {}, { semana: s })).data.resultado.ventas;
+  check('fechas: lo normal es de lunes a domingo', near(await total(w1), 2) && near(await total(w2), 2220) && near(await total(w3), 20000), [await total(w1), await total(w2), await total(w3)]);
+  let y = await llamar(sem.guardarSemana, { semana: w1, cambios: { termina: { dia: '2026-08-10', turno: 'todo' } } });
+  check('fechas: la semana toma todo el lunes', y.status === 200 && near(y.data.resultado.ventas, 22) && y.data.termina.dia === '2026-08-10', y.data.error);
+  check('fechas: la siguiente va de martes a domingo, y la otra sigue normal', near(await total(w2), 2200) && near(await total(w3), 20000), [await total(w2), await total(w3)]);
+  await llamar(sem.guardarSemana, { semana: w1, cambios: { termina: { dia: '2026-08-10', turno: 'Mañana' } } });
+  check('fechas: solo con la mañana del lunes', near(await total(w1), 12) && near(await total(w2), 2210), [await total(w1), await total(w2)]);
+  y = await llamar(sem.guardarSemana, { semana: w1, cambios: { termina: { dia: '2026-08-30', turno: 'todo' } } });
+  check('fechas: no deja una fecha que no es de la semana', y.status === 400, y);
+}
 
 // Intercambio automático y abonos de deudas viejas (semana propia, sin tocar las de arriba)
 {
