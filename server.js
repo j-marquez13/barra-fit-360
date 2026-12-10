@@ -12,6 +12,7 @@ import { listarGastos, registrarGasto } from './controllers/expensesController.j
 import { estadoCaja, abrirCaja, cerrarCaja, cierreDia, listarCierresAdmin, ticketTurnoAdmin, verificarArqueo, turnosDelPeriodo } from './controllers/cashierController.js';
 import { revisionCierre, guardarRevisionCierre } from './controllers/revisionController.js';
 import { getSaldos, transferirFondos, getResumen, getMovimientos, registrarAjuste } from './controllers/treasuryController.js';
+import { getSemana, guardarSemana, cerrarSemana, reabrirSemana, guardarEmpleados } from './controllers/semanaController.js';
 import { getBolsillos, getConfigBolsillos, guardarConfigBolsillosHttp, moverEntreBolsillos } from './controllers/bolsillosController.js';
 import { listarEspera, crearEspera, actualizarEspera, eliminarEspera } from './controllers/esperaController.js';
 import { getConteoNevera, verificarConteoNevera, guardarConteoNevera, listarConteosNevera, decidirItemNevera, getInventarioMensual, guardarInventarioMensual, ajustarInventarioMensual, reporteInventarioMes, autorizarInventarioMensual, requiereAutorizacionInventario, reabrirInventarioMensual } from './controllers/conteoController.js';
@@ -600,6 +601,12 @@ app.post('/api/tesoreria/ajuste', requireAdmin, registrarAjuste); // cuadre, apo
 // Flujos: bolsillos Reposición / Ganancia (se reparten solos; ver bolsillosController.js).
 // Permiso propio "flujos" (los administradores siempre pasan).
 app.get('/api/flujos', flujos, getBolsillos);
+// Cierre de la semana (lunes en la tarde a lunes en la mañana; ver semanaController.js)
+app.get('/api/flujos/semana', flujos, getSemana);
+app.put('/api/flujos/semana', flujos, guardarSemana);
+app.post('/api/flujos/semana/cerrar', flujos, cerrarSemana);
+app.post('/api/flujos/semana/reabrir', requireAdmin, reabrirSemana);
+app.put('/api/flujos/empleados', flujos, guardarEmpleados);
 app.get('/api/flujos/config', flujos, getConfigBolsillos);
 app.post('/api/flujos/config', flujos, guardarConfigBolsillosHttp);
 app.post('/api/flujos/mover', flujos, moverEntreBolsillos);
@@ -655,6 +662,7 @@ app.post('/api/reset-sistema', requireAdmin, async (req, res) => {
       await tx.execute('DELETE FROM gastos');
       // 10. Eliminar movimientos de tesorería
       try { await tx.execute('DELETE FROM movimientos_tesoreria'); } catch(e) { /* tabla puede no existir */ }
+      try { await tx.execute('DELETE FROM flujo_semanas'); } catch(e) { /* tabla puede no existir */ }
       // 11. Resetear saldos de cuentas bancarias a 0
       try { await tx.execute('UPDATE cuentas_bancarias SET saldo = 0'); } catch(e) { /* tabla puede no existir */ }
       // 12. Eliminar sesiones de caja

@@ -15,7 +15,7 @@
        bloqueando la página ~3 s y cambiando de versión sin aviso) -->
   <script src="vendor/lucide-1.57.0.min.js"></script>
   <!-- Estilos CSS -->
-  <link rel="stylesheet" href="index.css?v=58">
+  <link rel="stylesheet" href="index.css?v=59">
   <!-- PWA: instalable como aplicación en Chrome/Android/escritorio -->
   <link rel="manifest" href="manifest.json?v=2">
   <meta name="theme-color" content="#0b0d0e">
@@ -1777,15 +1777,19 @@
       <!-- ============================================ -->
       <div class="view-panel" id="view-flujos">
         <div class="module-content">
-          <div class="view-header-row" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <h2>Flujos: Reposición y Ganancia</h2>
+          <!-- El reparto diario ya no se usa: la plata se reparte una vez, al cerrar la semana -->
+          <div style="display:none;">
+            <div class="bol-tabs" id="flu-tabs">
+              <button type="button" class="bol-tab activo" data-tab="semana" onclick="verFlujo('semana')">Cierre de la semana</button>
+              <button type="button" class="bol-tab" data-tab="diario" onclick="verFlujo('diario')">Reparto diario</button>
+            </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button class="action-btn" onclick="showPasoBolsilloModal()"><i data-lucide="arrow-left-right"></i> Pasar entre bolsillos</button>
-              <button class="action-btn" onclick="showConfigBolsillosModal()"><i data-lucide="settings"></i> Configurar</button>
+              <button class="action-btn" id="flu-config" style="display:none;" onclick="showConfigBolsillosModal()"><i data-lucide="settings"></i> Configurar</button>
             </div>
           </div>
           <div class="tes-panel" id="tes-bolsillos">
-            <div class="tes-filtros">
+            <div class="tes-filtros" id="flu-periodo" style="display:none;">
               <h3 style="margin:0;">Período</h3>
               <span style="flex:1;"></span>
               <input type="date" id="flu-desde" class="date-picker">
@@ -2720,7 +2724,8 @@
     </div>
   </div>
 
-  <script src="app3.js?v=102"></script>
+  <script src="semana.js?v=1"></script>
+  <script src="app3.js?v=103"></script>
   <script src="whatsapp.js?v=7"></script>
   <script src="excel.js?v=1"></script>
 <!-- Script to automatically replace commas with dots in number inputs -->

@@ -4,6 +4,7 @@ import { obtenerTasas } from '../tasas.js';
 import { notificarInicioTurno, avisarAlDueno } from './whatsappController.js';
 import { faltaConteoNevera, conteoNeveraDeSesion } from './conteoController.js';
 import { ventasACredito } from './reportsController.js';
+import { guardarInventarioSemana } from './semanaController.js';
 
 /**
  * Controlador de Arqueo y Sesiones de Caja (Turnos)
@@ -140,6 +141,8 @@ export async function abrirCaja(req, res) {
     }
     
     const finalSession = { ...sessionRes[0], permisos: usr[0].permisos };
+    // Primer turno de la semana: guarda el costo de reposición del inventario para el cierre de la anterior
+    try { await guardarInventarioSemana(); } catch (e) { console.error('No se pudo guardar el inventario de la semana:', e); }
 
     res.status(201).json({ mensaje: 'Caja abierta correctamente', sesion: finalSession });
 

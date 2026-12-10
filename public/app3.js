@@ -639,7 +639,7 @@ function switchView(viewName) {
     reportes: 'Reportes & Cierres',
     caja: 'Caja y Gastos',
     tesoreria: 'Tesorería',
-    flujos: 'Flujos: Reposición y Ganancia',
+    flujos: 'Flujo de la Semana',
     cierres: 'Historial de Cierres Diarios',
     usuarios: 'Usuarios y Permisos',
     'inventario-mes': 'Inventario Semanal'
@@ -5367,6 +5367,7 @@ function opcionesCuentasFlujo(seleccion) {
 }
 
 async function loadBolsillos() {
+  if (fluTab === 'semana') return loadSemana(semDatos?.semana); // cierre de la semana: semana.js
   const cont = document.getElementById('bol-contenido');
   if (!cont || !STATE.apiOnline) return;
   const { desde, hasta } = periodoFlujos();
@@ -5374,6 +5375,7 @@ async function loadBolsillos() {
     const res = await fetch(`/api/flujos?desde=${desde}&hasta=${hasta}`);
     const d = await res.json();
     if (!res.ok) throw new Error(d.error || 'Error');
+    if (fluTab !== 'diario') return;
     bolDatos = d;
     pintarBolsillos();
   } catch (e) {
@@ -5518,7 +5520,7 @@ const CATEGORIAS_GASTO_BOLSILLO = {
 window.showGastoBolsilloModal = function (bolsillo) {
   if (estaSinConexion()) { showToast('Sin conexión. Los gastos necesitan internet.', 'warning'); return; }
   if (!bolDatos || !bolDatos.configurado) { showToast('Primero configura los bolsillos.', 'warning'); return; }
-  const nombre = NOMBRE_BOL[bolsillo];
+  const nombre = fluTab === 'semana' && bolsillo === 'ganancia' ? 'la semana' : NOMBRE_BOL[bolsillo];
   openGenericModal(`Registrar gasto de ${nombre}`, `
     <p class="text-muted" style="margin-bottom:12px;">Sale del bolsillo <strong>${nombre}</strong> de la cuenta que elijas.</p>
     <div class="form-group"><label>Fecha</label><input type="date" id="gb-fecha" class="date-picker" value="${localDateStr()}" max="${localDateStr()}"></div>

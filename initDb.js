@@ -1121,6 +1121,16 @@ async function crearTablaAplicacionesAbono() {
 //   en la misma proporción que tenga la cuenta).
 async function crearTablasBolsillos() {
   const pg = !!usePostgres;
+  // Cierre de la semana (semanaController.js): lo que se escribe a mano (datos) y la foto al cerrar (resumen)
+  await db.execute(`CREATE TABLE IF NOT EXISTS flujo_semanas (
+    semana TEXT PRIMARY KEY,
+    estado TEXT NOT NULL DEFAULT 'abierta',
+    datos TEXT,
+    resumen TEXT,
+    fin_ms TEXT,
+    cerrado_por TEXT,
+    cerrado_en TEXT
+  )`);
   await db.execute(`CREATE TABLE IF NOT EXISTS movimientos_bolsillo (
     id ${pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT'},
     cuenta TEXT NOT NULL,
