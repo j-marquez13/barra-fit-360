@@ -316,7 +316,7 @@ export async function processSale(req, res) {
       const insumoIds = Object.keys(insumosRequeridos).map(Number);
       const placeholdersInsumos = insumoIds.map((_, i) => `$${i + 1}`).join(', ');
       const insumosDB = await db.query(
-        `SELECT id, nombre, stock_actual, stock_minimo FROM insumos WHERE id IN (${placeholdersInsumos})`,
+        `SELECT id, nombre, stock_actual, stock_minimo FROM insumos WHERE id IN (${placeholdersInsumos}) AND COALESCE(sin_inventario, 0) = 0`,
         insumoIds
       );
 
@@ -383,11 +383,15 @@ export async function processSale(req, res) {
 
       const insertExtraSql = 'INSERT INTO detalle_ventas_extras (detalle_venta_id, insumo_id, cantidad, precio_adicional) VALUES ($1, $2, $3, $4)';
 
+      // Insumos que no se cuentan en inventario (agua, hielo): siguen en la receta pero no se descuentan
+      const sinInventario = new Set((await tx.query('SELECT id FROM insumos WHERE COALESCE(sin_inventario, 0) = 1')).map(r => Number(r.id)));
+
       for (const det of detallesVenta) {
         // Registro exacto de lo que se descuenta en esta línea (sin contar extras,
         // que quedan en detalle_ventas_extras). Se usa al anular la venta.
         const consumo = {};
         const descontar = async (insumoId, cantidad) => {
+          if (sinInventario.has(Number(insumoId))) return; // agua, hielo…: no se cuentan
           await tx.execute(
             'UPDATE insumos SET stock_actual = stock_actual - $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
             [cantidad, insumoId]
@@ -398,6 +402,7 @@ export async function processSale(req, res) {
         // La receta individual (tabla `recetas`) la descuenta el trigger; aquí solo se registra.
         const recetasInd = await tx.query('SELECT insumo_id, cantidad FROM recetas WHERE producto_id = $1', [det.producto_id]);
         for (const rec of recetasInd) {
+          if (sinInventario.has(Number(rec.insumo_id))) continue;
           consumo[rec.insumo_id] = (consumo[rec.insumo_id] || 0) + parseFloat(rec.cantidad) * det.cantidad;
         }
 
@@ -413,6 +418,11 @@ export async function processSale(req, res) {
           insumosManualesJson
         ]);
         const detalleId = resDetalle[0].id;
+        // El trigger descontó toda la receta: a los que no se cuentan (agua, hielo) se les devuelve
+        for (const rec of recetasInd) {
+          if (!sinInventario.has(Number(rec.insumo_id))) continue;
+          await tx.execute('UPDATE insumos SET stock_actual = stock_actual + $1 WHERE id = $2', [parseFloat(rec.cantidad) * det.cantidad, rec.insumo_id]);
+        }
 
         // Descontar stock de las recetas base seleccionadas (con lógica sola vs combinada)
         if (det.receta_base_ids) {
@@ -610,7 +620,7 @@ function porcionesFruta(ins) {
 
 async function devolverConsumoLegacy(tx, det) {
   const devolver = (insumoId, cantidad) => tx.execute(
-    'UPDATE insumos SET stock_actual = stock_actual + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+    'UPDATE insumos SET stock_actual = stock_actual + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND COALESCE(sin_inventario, 0) = 0',
     [cantidad, insumoId]
   );
   const cantLinea = parseFloat(det.cantidad);
@@ -736,7 +746,7 @@ export async function anularVenta(req, res) {
         if (consumo) {
           for (const [insumoId, cantidad] of Object.entries(consumo)) {
             await tx.execute(
-              'UPDATE insumos SET stock_actual = stock_actual + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+              'UPDATE insumos SET stock_actual = stock_actual + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND COALESCE(sin_inventario, 0) = 0',
               [parseFloat(cantidad), Number(insumoId)]
             );
           }

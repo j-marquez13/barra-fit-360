@@ -15,7 +15,8 @@ import { asegurarCategoria, listarCategoriasConConteo } from './categoriasContro
 export async function getInsumos(req, res) {
   try {
     const insumos = await db.query(`
-      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, unidades_por_paquete, nombre_paquete, updated_at
+      SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido, cantidad_sola, cantidad_combinada, unidades_por_paquete, nombre_paquete, updated_at,
+        COALESCE(sin_inventario, 0) AS sin_inventario
       FROM insumos
       ORDER BY nombre ASC
     `);
@@ -81,6 +82,10 @@ export async function createInsumo(req, res) {
       insumo = rows[0];
     }
 
+    if (req.body.sin_inventario !== undefined && insumo) {
+      await db.execute('UPDATE insumos SET sin_inventario = $1 WHERE id = $2', [req.body.sin_inventario ? 1 : 0, insumo.id]);
+      insumo.sin_inventario = req.body.sin_inventario ? 1 : 0;
+    }
     return res.status(201).json({ mensaje: 'Insumo creado con éxito.', insumo });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ error: error.message });
@@ -123,6 +128,10 @@ export async function updateInsumo(req, res) {
       id
     ]);
 
+    // Agua, hielo…: no se cuentan en inventario (si no se manda, se deja como estaba)
+    if (req.body.sin_inventario !== undefined) {
+      await db.execute('UPDATE insumos SET sin_inventario = $1 WHERE id = $2', [req.body.sin_inventario ? 1 : 0, id]);
+    }
     const updated = await db.query('SELECT * FROM insumos WHERE id = $1', [id]);
     return res.json({ mensaje: 'Insumo actualizado.', insumo: updated[0] });
   } catch (error) {
@@ -301,7 +310,7 @@ export async function toggleMermaGanancia(req, res) {
 // GET /api/inventario/valorizacion — Calcula el capital invertido en mercancía
 export async function getValorizacionInventario(req, res) {
   try {
-    const insumos = await db.query(`SELECT stock_actual, stock_fijo, costo_unitario FROM insumos`);
+    const insumos = await db.query(`SELECT stock_actual, stock_fijo, costo_unitario FROM insumos WHERE COALESCE(sin_inventario, 0) = 0`);
     
     let actual = 0;
     let reposicion = 0;
@@ -345,6 +354,7 @@ export async function getOrdenCompra(req, res) {
     const insumos = await db.query(`
       SELECT id, nombre, unidad_medida, stock_actual, stock_minimo, stock_fijo, costo_unitario, unidades_por_paquete, nombre_paquete
       FROM insumos
+      WHERE COALESCE(sin_inventario, 0) = 0
       ORDER BY nombre ASC
     `);
     
@@ -812,7 +822,8 @@ export async function getProductos(req, res) {
              ) combined
              GROUP BY insumo_id
            ) req
-           JOIN insumos i ON req.insumo_id = i.id), 0
+           JOIN insumos i ON req.insumo_id = i.id
+           WHERE COALESCE(i.sin_inventario, 0) = 0), 0
         ) as stock_disponible
       FROM productos p
       WHERE p.activo = TRUE

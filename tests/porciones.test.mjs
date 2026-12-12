@@ -95,5 +95,33 @@ p0 = await stock(prote);
 r = await api('POST', `/api/ventas/${ventaDoble}/anular`, { admin_password: 'AdminPrueba1' }, t);
 check('anular la doble proteína devuelve 2', r.status === 200 && near(await stock(prote), p0 + 2), { r, p: await stock(prote) });
 
+// ---- Agua e hielo: siguen en la receta pero no se cuentan en inventario ----
+const crearIns = async (nombre, extra) => {
+  await api('POST', '/api/insumos', { nombre, unidad_medida: 'ml', costo_unitario: 1, stock_actual: 0, stock_minimo: 0, ...extra }, t);
+  return (await api('GET', '/api/insumos', null, t)).data.find(i => i.nombre.trim() === nombre);
+};
+const hielo = await crearIns('Hielo sininv', { sin_inventario: true });
+const vaso = await crearIns('Vaso sininv', { stock_actual: 10 });
+const agua = await crearIns('Agua sininv', {});
+check('el hielo se crea marcado "no se cuenta"', Number(hielo.sin_inventario) === 1, hielo);
+let ra = await api('PUT', `/api/insumos/${agua.id}`, { ...agua, sin_inventario: true }, t);
+check('el agua se marca al editar', ra.status === 200 && Number(ra.data.insumo.sin_inventario) === 1, ra);
+ra = await api('PUT', `/api/insumos/${vaso.id}`, { ...vaso }, t);
+check('editar sin mandar la marca la deja como estaba', Number(ra.data.insumo.sin_inventario || 0) === 0, ra.data);
+await api('POST', '/api/productos', { nombre: 'Limonada sininv', categoria: 'Limonadas', precio_venta: 10000, costo_produccion: 0,
+  receta: [{ insumo_id: hielo.id, cantidad: 250 }, { insumo_id: agua.id, cantidad: 90 }, { insumo_id: vaso.id, cantidad: 1 }] }, t);
+const limo = (await api('GET', '/api/productos', null, t)).data.productos.find(p => p.nombre === 'Limonada sininv');
+check('no sale agotada por hielo y agua en 0 (alcanza para 10 por los vasos)', Number(limo.stock_disponible) === 10, limo.stock_disponible);
+ra = await api('POST', '/api/ventas', { items: [{ producto_id: limo.id, cantidad: 2 }],
+  pagos: [{ metodo_pago: 'Efectivo COP', moneda: 'COP', monto_original: 20000 }], tasas, tipo_transaccion: 'Venta' }, t);
+check('vende 2 limonadas', ra.status === 201, ra);
+check('hielo y agua no se descuentan (siguen en 0)', near(await stock(hielo), 0) && near(await stock(agua), 0), { h: await stock(hielo), a: await stock(agua) });
+check('el vaso sí se descuenta (10 → 8)', near(await stock(vaso), 8), await stock(vaso));
+ra = await api('POST', `/api/ventas/${ra.data.venta_id}/anular`, { admin_password: 'AdminPrueba1' }, t);
+check('anular devuelve el vaso y no toca hielo ni agua', ra.status === 200 && near(await stock(vaso), 10) && near(await stock(hielo), 0) && near(await stock(agua), 0),
+  { v: await stock(vaso), h: await stock(hielo), a: await stock(agua) });
+const orden = (await api('GET', '/api/inventario/orden-compra', null, t)).data;
+check('hielo y agua no salen en la orden de compra', !JSON.stringify(orden).includes('Hielo sininv') && !JSON.stringify(orden).includes('Agua sininv'));
+
 console.log(`\nRESULTADO: ${fallos ? fallos + ' FALLAS' : 'todo OK'}`);
 process.exit(fallos ? 1 : 0);

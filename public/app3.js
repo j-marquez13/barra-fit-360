@@ -3289,7 +3289,8 @@ function renderInsumosTable(insumos) {
     const reposicionTxt = reposicion < 0 ? `-$${fmtNum(Math.abs(reposicion))}` : `$${fmtNum(reposicion)}`;
     const reposicionColor = reposicion > 0 ? 'var(--warning)' : (reposicion < 0 ? 'var(--success)' : 'var(--text-muted)');
     let statusClass = 'status-ok', statusText = 'OK';
-    if (stock <= 0) { statusClass = 'status-critical'; statusText = 'Agotado'; }
+    if (Number(ins.sin_inventario)) { statusClass = 'status-ok'; statusText = 'No se cuenta'; }
+    else if (stock <= 0) { statusClass = 'status-critical'; statusText = 'Agotado'; }
     else if (stock <= min) { statusClass = 'status-warn'; statusText = 'Bajo'; }
 
     return `
@@ -3326,7 +3327,7 @@ function exportarInsumosExcel() {
   const ordenados = [...insumos].sort((a, b) => a.nombre.trim().localeCompare(b.nombre.trim()));
   const filas = ordenados.map(i => {
     const stock = n(i.stock_actual), fijo = n(i.stock_fijo), costo = n(i.costo_unitario);
-    const estado = stock <= 0 ? 'Agotado' : stock <= n(i.stock_minimo) ? 'Bajo' : 'OK';
+    const estado = Number(i.sin_inventario) ? 'No se cuenta' : stock <= 0 ? 'Agotado' : stock <= n(i.stock_minimo) ? 'Bajo' : 'OK';
     return [Number(i.id), i.nombre.trim(), i.unidad_medida || '', stock, n(i.stock_minimo), fijo, fijo - stock, costo,
       Math.max(0, stock) * costo, fijo * costo, (fijo - stock) * costo, estado];
   });
@@ -5066,6 +5067,14 @@ function showAddInsumoModal() {
       <div class="form-group"><label>Stock Fijo (Meta)</label><input type="number" step="any" id="inp-ins-fijo" placeholder="0" min="0"></div>
       <div class="form-group"><label>Costo Unitario (COP)</label><input type="number" step="any" id="inp-ins-costo" placeholder="0" min="0"></div>
     </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="inp-ins-sin-inv" style="width:18px;height:18px;">
+          <strong>💧 No se cuenta en inventario (agua, hielo)</strong>
+        </label>
+        <small style="color:var(--text-muted);">Sigue en la receta y en el costo, pero no se descuenta ni sale agotado.</small>
+      </div>
+
     <div class="form-group" style="margin-top: 10px;">
       <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
         <input type="checkbox" id="inp-ins-batido" style="width:18px;height:18px;" onchange="document.getElementById('base-liquida-section-add').style.display = this.checked ? 'block' : 'none'"> 
@@ -5109,6 +5118,7 @@ function showAddInsumoModal() {
       es_para_batidos: document.getElementById('inp-ins-batido').checked,
       es_base_liquida: document.getElementById('inp-ins-base-liquida').checked,
       es_sabor_batido: document.getElementById('inp-ins-sabor-batido').checked,
+      sin_inventario: document.getElementById('inp-ins-sin-inv').checked,
       cantidad_sola: document.getElementById('inp-ins-cant-sola').value,
       cantidad_combinada: document.getElementById('inp-ins-cant-comb').value,
       ...leerPaqueteInsumo('inp-ins')
@@ -7667,6 +7677,14 @@ function showEditInsumoModal(id) {
         <input type="number" step="any" id="edit-ins-costo" value="${ins.costo_unitario}" min="0" step="any">
       </div>
     </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+          <input type="checkbox" id="edit-ins-sin-inv" style="width:18px;height:18px;"${Number(ins.sin_inventario) ? ' checked' : ''}>
+          <strong>💧 No se cuenta en inventario (agua, hielo)</strong>
+        </label>
+        <small style="color:var(--text-muted);">Sigue en la receta y en el costo, pero no se descuenta ni sale agotado.</small>
+      </div>
+
     <div class="form-group" style="margin-top: 10px;">
       <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
         <input type="checkbox" id="edit-ins-batido" style="width:18px;height:18px;" ${esBatido ? 'checked' : ''} onchange="document.getElementById('base-liquida-section-edit').style.display = this.checked ? 'block' : 'none'"> 
@@ -7710,6 +7728,7 @@ function showEditInsumoModal(id) {
       es_para_batidos: document.getElementById('edit-ins-batido').checked,
       es_base_liquida: document.getElementById('edit-ins-base-liquida').checked,
       es_sabor_batido: document.getElementById('edit-ins-sabor-batido').checked,
+      sin_inventario: document.getElementById('edit-ins-sin-inv').checked,
       cantidad_sola: parseFloat(document.getElementById('edit-ins-cant-sola').value) || 0,
       cantidad_combinada: parseFloat(document.getElementById('edit-ins-cant-comb').value) || 0,
       ...leerPaqueteInsumo('edit-ins')

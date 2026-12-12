@@ -173,6 +173,8 @@ export async function initializeDatabase() {
       await crearTablaAjustesTesoreria();
       await crearTablaAplicacionesAbono();
       await crearTablaDeudasPerdidas();
+      // Insumos que no se cuentan en inventario (agua, hielo): siguen en la receta, no se descuentan
+      await db.execute('ALTER TABLE insumos ADD COLUMN IF NOT EXISTS sin_inventario INTEGER NOT NULL DEFAULT 0');
       await crearTablasBolsillos();
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fecha_anulacion TIMESTAMP');
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS detalle_declarado TEXT');
@@ -789,6 +791,8 @@ async function runMigrations() {
   await crearTablaAjustesTesoreria();
   await crearTablaAplicacionesAbono();
   await crearTablaDeudasPerdidas();
+  // Insumos que no se cuentan en inventario (agua, hielo): siguen en la receta, no se descuentan
+  try { await db.execute('ALTER TABLE insumos ADD COLUMN sin_inventario INTEGER NOT NULL DEFAULT 0'); } catch (e) { /* ya existe */ }
   await crearTablasBolsillos();
   // Cuándo se anuló cada venta (para la lista de movimientos de Tesorería)
   try { await db.execute('ALTER TABLE ventas ADD COLUMN fecha_anulacion TIMESTAMP'); } catch (e) { /* ya existe */ }

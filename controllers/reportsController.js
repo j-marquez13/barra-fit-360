@@ -183,7 +183,7 @@ export async function cierreDiario(req, res) {
     const utilidadNeta = totalVentas - costoProduccion - totalMermas;
 
     const insumosAlerta = await db.query(`
-      SELECT nombre, stock_actual, stock_minimo, unidad_medida FROM insumos WHERE stock_actual <= stock_minimo ORDER BY stock_actual ASC
+      SELECT nombre, stock_actual, stock_minimo, unidad_medida FROM insumos WHERE stock_actual <= stock_minimo AND COALESCE(sin_inventario, 0) = 0 ORDER BY stock_actual ASC
     `);
 
     const aggFunc = isPg ? "STRING_AGG(DISTINCT pv.metodo_pago, ', ')" : "GROUP_CONCAT(DISTINCT pv.metodo_pago)";

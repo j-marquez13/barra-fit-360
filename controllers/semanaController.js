@@ -85,7 +85,7 @@ async function semanaActual() {
 
 // "Costo Reposición" de Inventario: lo que falta de cada insumo para llegar a su stock fijo, por su costo
 async function costoReposicion() {
-  const r = (await db.query('SELECT SUM((COALESCE(stock_fijo, 0) - COALESCE(stock_actual, 0)) * COALESCE(costo_unitario, 0)) AS valor FROM insumos'))[0];
+  const r = (await db.query('SELECT SUM((COALESCE(stock_fijo, 0) - COALESCE(stock_actual, 0)) * COALESCE(costo_unitario, 0)) AS valor FROM insumos WHERE COALESCE(sin_inventario, 0) = 0'))[0];
   return num(r?.valor);
 }
 const aperturasDesde = async (t) => (await db.query('SELECT fecha_apertura FROM sesiones_caja WHERE fecha_apertura >= $1', [marcaLocal(diaLocal(t), '00:00:00')]))

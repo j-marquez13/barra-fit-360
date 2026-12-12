@@ -289,7 +289,7 @@ export function periodoInventarioValido(p) {
 async function seccionesInsumos(q = db.query) {
   const nevera = new Set((await insumosNevera(q)).map(i => Number(i.id)));
   // Los que no tienen costo no se cuentan: valen $0 y no cambian ningún número del cierre del mes
-  const todos = await q('SELECT id, nombre, unidad_medida, stock_actual, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido FROM insumos WHERE COALESCE(costo_unitario, 0) > 0 ORDER BY nombre ASC');
+  const todos = await q('SELECT id, nombre, unidad_medida, stock_actual, costo_unitario, es_para_batidos, es_base_liquida, es_sabor_batido FROM insumos WHERE COALESCE(costo_unitario, 0) > 0 AND COALESCE(sin_inventario, 0) = 0 ORDER BY nombre ASC');
   const si = (v) => v === true || v === 1 || v === '1' || v === 't';
   return todos.map(i => ({
     ...i,
