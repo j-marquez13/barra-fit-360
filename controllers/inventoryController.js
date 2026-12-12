@@ -1,6 +1,6 @@
 import * as db from '../db.js';
 import { obtenerTasas } from '../tasas.js';
-import { obtenerOpcionesLeche, obtenerRecargoCombinado, cobraRecargoCombinado } from './lechesController.js';
+import { obtenerOpcionesLeche, obtenerRecargoCombinado, cobraRecargoCombinado, obtenerRecargoDoble } from './lechesController.js';
 import { asegurarCategoria, listarCategoriasConConteo } from './categoriasController.js';
 
 /**
@@ -837,7 +837,8 @@ export async function getProductos(req, res) {
     // Batido normal: cuánto sube si lleva 2 frutas distintas
     if (productos.some(cobraRecargoCombinado)) {
       const recargo = await obtenerRecargoCombinado();
-      for (const p of productos) if (cobraRecargoCombinado(p)) p.recargo_combinado = recargo;
+      const recargoDoble = await obtenerRecargoDoble();
+      for (const p of productos) if (cobraRecargoCombinado(p)) { p.recargo_combinado = recargo; p.recargo_doble = recargoDoble; }
     }
 
     return res.json({ productos, categorias, categorias_info });

@@ -64,5 +64,36 @@ f0 = await stock(fresa);
 r = await api('POST', `/api/ventas/${ventaFresa}/anular`, { admin_password: 'AdminPrueba1' }, t);
 check('anular el batido de fresa devuelve 2 porciones', r.status === 200 && near(await stock(fresa), f0 + 2), { r, f: await stock(fresa) });
 
+// ---- Sin fruta, extras dobles (doble proteína / doble leche) y recargos que se suman ----
+await api('POST', '/api/insumos', { nombre: 'Proteina dobles', unidad_medida: 'scoop', costo_unitario: 1000, stock_actual: 1, stock_minimo: 0, es_para_batidos: true, cantidad_sola: 1 }, t);
+await api('POST', '/api/insumos', { nombre: 'Leche dobles', unidad_medida: 'porcion', costo_unitario: 500, stock_actual: 10, stock_minimo: 0, es_para_batidos: true, es_base_liquida: true, cantidad_sola: 1 }, t);
+const todos = (await api('GET', '/api/insumos', null, t)).data;
+const prote = todos.find(i => i.nombre.trim() === 'Proteina dobles');
+const leche = todos.find(i => i.nombre.trim() === 'Leche dobles');
+const bat2 = (await api('GET', '/api/productos', null, t)).data.productos.find(p => p.nombre === 'Batido porciones');
+check('el catálogo avisa el recargo por doble ($4.000)', bat2.recargo_doble === 4000, bat2.recargo_doble);
+
+let p0 = await stock(prote), l0 = await stock(leche);
+r = await vender([{ insumo_id: leche.id, cantidad: 1 }, { insumo_id: prote.id, cantidad: 1 }], 1, 16000);
+check('batido sin fruta (leche + vainilla) a $16.000', r.status === 201 && Math.abs(r.data.resumen.total_venta_cop - 16000) < 0.01, r.data);
+check('sin fruta: descuenta 1 leche y 1 proteína', near(await stock(leche), l0 - 1) && near(await stock(prote), p0 - 1), { l: await stock(leche), p: await stock(prote) });
+
+p0 = await stock(prote);
+r = await vender([{ insumo_id: leche.id, cantidad: 1 }, { insumo_id: prote.id, cantidad: 1, veces: 2 }], 1, 16000);
+check('doble proteína pagando $16.000 → no alcanza', r.status === 400, r);
+r = await vender([{ insumo_id: leche.id, cantidad: 1 }, { insumo_id: prote.id, cantidad: 1, veces: 2 }], 1, 20000);
+check('doble proteína a $20.000', r.status === 201 && Math.abs(r.data.resumen.total_venta_cop - 20000) < 0.01, r.data);
+check('doble proteína descuenta 2 aunque quede en negativo', near(await stock(prote), p0 - 2) && (await stock(prote)) < 0, await stock(prote));
+const ventaDoble = r.data.venta_id;
+
+r = await vender([...mitad, { insumo_id: leche.id, cantidad: 1, veces: 2 }, { insumo_id: prote.id, cantidad: 1, veces: 2 }], 1, 28000);
+check('2 frutas distintas + doble leche + doble proteína = $28.000 (se suman)', r.status === 201 && Math.abs(r.data.resumen.total_venta_cop - 28000) < 0.01, r.data);
+r = await vender([{ insumo_id: fresa.id, cantidad: 1, porciones: 1 }, { insumo_id: leche.id, cantidad: 1, veces: 7 }], 1, 16000);
+check('veces raras cuentan como 1 (sin recargo)', r.status === 201 && Math.abs(r.data.resumen.total_venta_cop - 16000) < 0.01, r.data);
+
+p0 = await stock(prote);
+r = await api('POST', `/api/ventas/${ventaDoble}/anular`, { admin_password: 'AdminPrueba1' }, t);
+check('anular la doble proteína devuelve 2', r.status === 200 && near(await stock(prote), p0 + 2), { r, p: await stock(prote) });
+
 console.log(`\nRESULTADO: ${fallos ? fallos + ' FALLAS' : 'todo OK'}`);
 process.exit(fallos ? 1 : 0);

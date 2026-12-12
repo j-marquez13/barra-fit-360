@@ -146,5 +146,35 @@ check('errores de cierre: cuenta los avisos del sistema por método', admin && a
 r = await api('GET', '/api/reportes/errores-cierre?desde=2000-01-01&hasta=2000-01-31', null, t);
 check('errores de cierre: fechas sin cierres', r.status === 200 && r.data.cajeros.length === 0, r.data);
 
+// ---- Pasar a pérdidas (no va a pagar) y recuperar ----
+const totalCobrar = async () => (await api('GET', '/api/clientes', null, t)).data.reduce((s, c) => s + Math.max(0, parseFloat(c.saldo_deudor) || 0), 0);
+const antes = await totalCobrar();
+r = await api('POST', `/api/clientes/${cli4.id}/perdida`, { motivo: 'Se fue del gimnasio' }, t);
+check('pérdidas: pasa toda la deuda', r.status === 201 && near(r.data.monto_cop, P), r);
+check('pérdidas: deja de sumar en cuentas por cobrar', near(await totalCobrar(), antes - P));
+pend = (await api('GET', `/api/clientes/${cli4.id}/pendientes`, null, t)).data;
+check('pérdidas: ya no tiene compras pendientes', pend.pendientes.length === 0 && near(pend.total, 0), pend);
+r = await api('GET', '/api/clientes/antiguedad', null, t);
+check('pérdidas: sale de deudas viejas', !r.data.clientes.some(c => c.id === cli4.id), r.data.clientes);
+r = await api('GET', '/api/perdidas', null, t);
+let perd = r.data && r.data.perdidas.find(p => p.cliente_id === cli4.id);
+check('pérdidas: queda en la lista con monto y motivo', perd && !perd.recuperada && near(perd.monto_cop, P) && perd.motivo === 'Se fue del gimnasio' && near(r.data.total, P), r.data);
+r = await api('GET', `/api/clientes/${cli4.id}`, null, t);
+check('pérdidas: la compra sigue en el historial', r.data.compras.length === 1 && r.data.perdidas.length === 1, r.data);
+check('pérdidas: la lista de clientes la marca', near((await api('GET', '/api/clientes', null, t)).data.find(c => c.id === cli4.id).perdida_cop, P));
+r = await api('POST', `/api/clientes/${cli4.id}/perdida`, {}, t);
+check('pérdidas: sin deuda no se puede pasar otra vez', r.status === 400, r);
+r = await api('POST', `/api/perdidas/${perd.id}/recuperar`, {}, t);
+check('pérdidas: recuperar', r.status === 200 && near(r.data.monto_cop, P), r);
+pend = (await api('GET', `/api/clientes/${cli4.id}/pendientes`, null, t)).data;
+check('pérdidas: al recuperar vuelve a deber la misma compra', pend.pendientes.length === 1 && pend.pendientes[0].tipo === 'venta' && near(pend.total, P), pend);
+check('pérdidas: vuelve a sumar en cuentas por cobrar', near(await totalCobrar(), antes));
+r = await api('POST', `/api/perdidas/${perd.id}/recuperar`, {}, t);
+check('pérdidas: no se recupera dos veces', r.status === 400, r);
+r = await api('GET', '/api/perdidas', null, t);
+check('pérdidas: la recuperada queda marcada y no suma', r.data.perdidas.find(p => p.id === perd.id).recuperada && near(r.data.total, 0), r.data);
+r = await api('GET', '/api/perdidas');
+check('pérdidas: sin entrar no se ve', r.status === 401, r.status);
+
 console.log(`\nRESULTADO: ${fallos ? fallos + ' FALLAS' : 'todo OK'}`);
 process.exit(fallos ? 1 : 0);

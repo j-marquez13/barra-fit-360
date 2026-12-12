@@ -164,3 +164,28 @@ export function frutasDistintas(insumosManuales, idsFruta) {
   return set.size;
 }
 export const esFrutaBatido = verdad;
+
+// ---------- Batido con un extra doble (doble proteína, doble leche…) ----------
+// Cada extra (no fruta) marcado ×2 descuenta el doble y suma este recargo (ej. $16.000 → $20.000).
+// Se suma a los demás: 2 frutas distintas + doble proteína = $16.000 + $4.000 + $4.000.
+const CLAVE_DOBLE = 'recargo_batido_doble';
+export const RECARGO_DOBLE_DEFECTO = 4000;
+export async function obtenerRecargoDoble(q = db) {
+  try {
+    const r = (await q.query('SELECT valor FROM configuracion WHERE clave = $1', [CLAVE_DOBLE]))[0];
+    const v = r ? parseFloat(r.valor) : NaN;
+    return Number.isFinite(v) && v >= 0 ? v : RECARGO_DOBLE_DEFECTO;
+  } catch (e) { return RECARGO_DOBLE_DEFECTO; }
+}
+// Veces que va un extra: 1 o 2 (cualquier otro valor cuenta como 1)
+export function vecesExtra(m) {
+  return Math.round(Number(m && m.veces)) === 2 ? 2 : 1;
+}
+// Cuántos extras (no fruta) van dobles en la línea
+export function extrasDobles(insumosManuales, idsFruta) {
+  if (!Array.isArray(insumosManuales)) return 0;
+  return insumosManuales.filter(m => {
+    const id = Number(m && m.insumo_id);
+    return id && !idsFruta.has(id) && !(parseFloat(m.porciones) > 0) && vecesExtra(m) === 2;
+  }).length;
+}

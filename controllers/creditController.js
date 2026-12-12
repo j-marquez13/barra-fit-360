@@ -60,7 +60,11 @@ export async function createClient(req, res) {
 // 2. Listar Clientes
 export async function getClients(req, res) {
   try {
-    const clientes = await db.query('SELECT * FROM clientes ORDER BY nombre ASC');
+    // perdida_cop: lo que se pasó a pérdidas y no se ha recuperado (para marcarlo en la lista)
+    const clientes = await db.query(`
+      SELECT c.*, COALESCE((SELECT SUM(p.monto_cop) FROM deudas_perdidas p
+                            WHERE p.cliente_id = c.id AND p.recuperada_en IS NULL), 0) AS perdida_cop
+      FROM clientes c ORDER BY c.nombre ASC`);
     return res.json(clientes);
   } catch (error) {
     console.error('Error al listar clientes:', error);
@@ -169,10 +173,17 @@ export async function getClientDetails(req, res) {
       });
     });
 
+    // Deudas que se pasaron a pérdidas (y si se recuperaron), para el historial
+    const perdidas = (await db.query(
+      'SELECT id, monto_cop, motivo, usuario_nombre, fecha, recuperada_en, recuperada_por FROM deudas_perdidas WHERE cliente_id = $1 ORDER BY fecha',
+      [id]
+    )).map(p => ({ ...p, monto_cop: parseFloat(p.monto_cop), fecha_txt: fechaCorta(p.fecha), recuperada_txt: p.recuperada_en ? fechaCorta(p.recuperada_en) : '' }));
+
     return res.json({
       cliente,
       compras: ventas,
-      abonos: abonos
+      abonos: abonos,
+      perdidas
     });
   } catch (error) {
     console.error('Error al obtener detalle del cliente:', error);
@@ -531,3 +542,90 @@ export async function deleteAbono(req, res) {
   }
 }
 
+
+// ============================================
+// Deudas que no se van a cobrar: "Pasar a pérdidas"
+// No se borra nada: se anota cuánto debía y el saldo del cliente queda en 0, así deja de sumar en
+// cuentas por cobrar, deudas viejas y recordatorios. Las compras siguen en su historial.
+// No toca Flujos, cierres ni tesorería. "Recuperar" le devuelve el saldo para cobrarle normal.
+// ============================================
+
+// POST /api/clientes/:id/perdida  { motivo }
+export async function pasarAPerdidas(req, res) {
+  const { id } = req.params;
+  const motivo = String(req.body?.motivo || '').trim().slice(0, 300);
+  try {
+    const isPg = db.isPostgres();
+    const out = await db.transaction(async (tx) => {
+      const cli = await tx.query(`SELECT id, nombre, saldo_deudor FROM clientes WHERE id = $1${isPg ? ' FOR UPDATE' : ''}`, [id]);
+      if (!cli.length) throw Object.assign(new Error('Cliente no encontrado.'), { status: 404 });
+      const monto = r2(parseFloat(cli[0].saldo_deudor) || 0);
+      if (monto <= 0.005) throw Object.assign(new Error('Este cliente no debe nada: no hay deuda que pasar a pérdidas.'), { status: 400 });
+      await tx.execute(
+        'INSERT INTO deudas_perdidas (cliente_id, cliente_nombre, monto_cop, motivo, usuario_nombre) VALUES ($1, $2, $3, $4, $5)',
+        [id, String(cli[0].nombre).trim(), monto, motivo || null, req.usuario?.nombre || null]
+      );
+      // Relativo, para no pisar otro movimiento que llegue al mismo tiempo
+      await tx.execute('UPDATE clientes SET saldo_deudor = saldo_deudor - $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [monto, id]);
+      return { monto, nombre: String(cli[0].nombre).trim() };
+    });
+    return res.status(201).json({ mensaje: `${out.nombre}: ${out.monto} pasó a pérdidas.`, monto_cop: out.monto });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error('Error al pasar deuda a pérdidas:', error);
+    return res.status(500).json({ error: 'Error al pasar la deuda a pérdidas.' });
+  }
+}
+
+// GET /api/perdidas — la lista (las vigentes primero) y el total que no se va a cobrar
+export async function listarPerdidas(req, res) {
+  try {
+    const filas = await db.query(`
+      SELECT p.id, p.cliente_id, COALESCE(c.nombre, p.cliente_nombre) AS nombre, c.telefono,
+             p.monto_cop, p.motivo, p.usuario_nombre, p.fecha, p.recuperada_en, p.recuperada_por
+      FROM deudas_perdidas p LEFT JOIN clientes c ON c.id = p.cliente_id
+      ORDER BY CASE WHEN p.recuperada_en IS NULL THEN 0 ELSE 1 END, p.fecha DESC, p.id DESC`);
+    const perdidas = filas.map(f => ({
+      id: Number(f.id),
+      cliente_id: Number(f.cliente_id),
+      nombre: String(f.nombre || 'Cliente borrado').trim(),
+      telefono: f.telefono || '',
+      monto_cop: r2(f.monto_cop),
+      motivo: f.motivo || '',
+      usuario: f.usuario_nombre || '',
+      fecha_txt: fechaCorta(f.fecha),
+      recuperada: !!f.recuperada_en,
+      recuperada_txt: f.recuperada_en ? fechaCorta(f.recuperada_en) : '',
+      recuperada_por: f.recuperada_por || ''
+    }));
+    const vigentes = perdidas.filter(p => !p.recuperada);
+    return res.json({ perdidas, total: r2(vigentes.reduce((s, p) => s + p.monto_cop, 0)), cantidad: vigentes.length });
+  } catch (error) {
+    console.error('Error al listar pérdidas:', error);
+    return res.status(500).json({ error: 'Error al consultar las pérdidas.' });
+  }
+}
+
+// POST /api/perdidas/:id/recuperar — el cliente sí va a pagar: vuelve a deberlo
+export async function recuperarPerdida(req, res) {
+  const { id } = req.params;
+  try {
+    const isPg = db.isPostgres();
+    const out = await db.transaction(async (tx) => {
+      const p = await tx.query(`SELECT id, cliente_id, monto_cop, recuperada_en FROM deudas_perdidas WHERE id = $1${isPg ? ' FOR UPDATE' : ''}`, [id]);
+      if (!p.length) throw Object.assign(new Error('No se encontró esa pérdida.'), { status: 404 });
+      if (p[0].recuperada_en) throw Object.assign(new Error('Esa deuda ya se había recuperado.'), { status: 400 });
+      const cli = await tx.query('SELECT id, nombre FROM clientes WHERE id = $1', [p[0].cliente_id]);
+      if (!cli.length) throw Object.assign(new Error('El cliente ya no existe: no se puede recuperar.'), { status: 400 });
+      const monto = r2(p[0].monto_cop);
+      await tx.execute('UPDATE clientes SET saldo_deudor = saldo_deudor + $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [monto, p[0].cliente_id]);
+      await tx.execute('UPDATE deudas_perdidas SET recuperada_en = CURRENT_TIMESTAMP, recuperada_por = $1 WHERE id = $2', [req.usuario?.nombre || null, id]);
+      return { monto, nombre: String(cli[0].nombre).trim() };
+    });
+    return res.json({ mensaje: `${out.nombre} vuelve a deber ${out.monto}.`, monto_cop: out.monto });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error('Error al recuperar la deuda:', error);
+    return res.status(500).json({ error: 'Error al recuperar la deuda.' });
+  }
+}

@@ -947,6 +947,11 @@ input, button, textarea, select {
   overflow-y: auto;
   max-height: 60vh;
 }
+/* Que nada se encoja dentro de la ventana: la ventana es la que hace scroll. Antes, en pantallas
+   bajas, la lista de compras del abono quedaba con 0 de alto (invisible) y el total salía en $0. */
+.modal-body-simple > * {
+  flex-shrink: 0;
+}
 
 .modal-footer {
   padding: 14px 20px;
@@ -4664,3 +4669,16 @@ img.brand-logo { display: block; }
 .sem-dos .sem-tabla th, .sem-dos .sem-tabla td { padding-left: 8px; padding-right: 8px; }
 .sem-input.sem-ancho { width: 130px; }
 @media (max-width: 1000px) { .sem-dos { grid-template-columns: 1fr; } }
+
+/* Deudas pasadas a pérdidas */
+.perdidas-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; border-radius: 12px; border: 1px solid rgba(220, 38, 38, 0.25); background: rgba(220, 38, 38, 0.06); }
+.perdidas-total strong { font-family: var(--font-title); font-size: 1.3rem; color: var(--danger); }
+.perdidas-total small { color: var(--text-muted); }
+.perdida-recuperada td { opacity: 0.6; }
+.pill-perdida { margin-left: 6px; font-size: 0.68rem; }
+.perdida-aviso { padding: 12px 14px; border-radius: 10px; background: rgba(220, 38, 38, 0.06); border: 1px solid rgba(220, 38, 38, 0.25); line-height: 1.45; font-size: 0.9rem; }
+
+/* Batido: extra doble (×2) y fruta sin stock que igual se puede escoger */
+.btn-doble { flex: none; margin-left: 6px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--border-glass); background: transparent; font-weight: 700; font-size: 0.85rem; cursor: pointer; color: var(--text-muted); }
+.btn-doble.activo { background: var(--success); border-color: var(--success); color: #fff; }
+.porc-agotado .batido-option-sub { color: var(--danger); }

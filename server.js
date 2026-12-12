@@ -5,7 +5,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { processSale, anularVenta } from './controllers/salesController.js';
-import { createClient, getClients, getClientDetails, processAbono, getPendientesCliente, getReciboAbono, reenviarReciboAbono, antiguedadDeudas, registrarDeuda, deleteAbono, updateClient } from './controllers/creditController.js';
+import { createClient, getClients, getClientDetails, processAbono, getPendientesCliente, getReciboAbono, reenviarReciboAbono, antiguedadDeudas, registrarDeuda, deleteAbono, updateClient, pasarAPerdidas, listarPerdidas, recuperarPerdida } from './controllers/creditController.js';
 import { getInsumos, createInsumo, updateInsumo, restockInsumo, getMermas, createMerma, toggleMermaGanancia, getProductos, createProducto, updateProducto, deleteProducto, deleteInsumo, getValorizacionInventario, getOrdenCompra, confirmarOrdenCompra, listarOrdenesCompra, getOrdenCompraDetalle, recibirOrdenCompra, borrarOrdenCompra, getProductoReceta, getRecetasBase, createRecetaBase, updateRecetaBase, deleteRecetaBase, toggleRecetaBaseBatido } from './controllers/inventoryController.js';
 import { cierreDiario, cierreSemanal, cierreRango, historialVentas, erroresCierre, saboresMasVendidos } from './controllers/reportsController.js';
 import { listarGastos, registrarGasto } from './controllers/expensesController.js';
@@ -212,6 +212,10 @@ app.delete('/api/abonos/:id', credito, deleteAbono);
 app.get('/api/abonos/:id/recibo', credito, getReciboAbono);
 app.post('/api/abonos/:id/recibo', credito, reenviarReciboAbono);
 app.post('/api/clientes/:id/deuda', credito, registrarDeuda);
+// Deudas que no se van a cobrar (solo administrador)
+app.post('/api/clientes/:id/perdida', requireAdmin, pasarAPerdidas);
+app.get('/api/perdidas', requireAdmin, listarPerdidas);
+app.post('/api/perdidas/:id/recuperar', requireAdmin, recuperarPerdida);
 
 // ============================================
 // RUTAS DE REPORTES
@@ -643,6 +647,7 @@ app.post('/api/reset-sistema', requireAdmin, async (req, res) => {
     await db.transaction(async (tx) => {
       // 1. Eliminar pagos de abonos
       try { await tx.execute('DELETE FROM abonos_aplicaciones'); } catch (e) { /* tabla nueva */ }
+      try { await tx.execute('DELETE FROM deudas_perdidas'); } catch (e) { /* tabla nueva */ }
       await tx.execute('DELETE FROM pagos_abonos');
       // 2. Eliminar abonos de crédito
       await tx.execute('DELETE FROM abonos_credito');

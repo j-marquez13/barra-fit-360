@@ -1,5 +1,5 @@
 import * as db from '../db.js';
-import { obtenerOpcionesLeche, ajusteLeche, obtenerRecargoCombinado, cobraRecargoCombinado, frutasDistintas, esFrutaBatido } from './lechesController.js';
+import { obtenerOpcionesLeche, ajusteLeche, obtenerRecargoCombinado, cobraRecargoCombinado, frutasDistintas, esFrutaBatido, obtenerRecargoDoble, vecesExtra, extrasDobles } from './lechesController.js';
 import { validarPasswordAdmin } from '../auth.js';
 import { resolverTasas } from '../tasas.js';
 
@@ -184,11 +184,14 @@ export async function processSale(req, res) {
       for (const f of filas) lecheBasePorProducto[Number(f.producto_id)] = (lecheBasePorProducto[Number(f.producto_id)] || 0) + (parseFloat(f.cantidad) || 0);
     }
 
-    // Batido de 2 frutas distintas: recargo (ej. $16.000 → $20.000)
+    // Batido de 2 frutas distintas y extras dobles (doble proteína, doble leche): recargos
+    // (ej. $16.000 → $20.000 cada uno; se suman entre sí)
     let recargoCombinado = 0;
+    let recargoDoble = 0;
     let idsFruta = new Set();
-    if (items.some(it => cobraRecargoCombinado(productosMap.get(Number(it.producto_id))) && Array.isArray(it.insumos_manuales) && it.insumos_manuales.length > 1)) {
+    if (items.some(it => cobraRecargoCombinado(productosMap.get(Number(it.producto_id))) && Array.isArray(it.insumos_manuales) && it.insumos_manuales.length > 0)) {
       recargoCombinado = await obtenerRecargoCombinado();
+      recargoDoble = await obtenerRecargoDoble();
       const ids = [...new Set(items.flatMap(it => (it.insumos_manuales || []).map(m => Number(m && m.insumo_id)).filter(Boolean)))];
       if (ids.length) {
         const fr = await db.query(`SELECT id, es_sabor_batido FROM insumos WHERE id IN (${ids.map((_, i) => '$' + (i + 1)).join(', ')})`, ids);
@@ -206,7 +209,8 @@ export async function processSale(req, res) {
         ? costoCalc
         : (parseFloat(prod.costo_produccion) || 0)) + (leche ? leche.costo_extra : 0);
       const extraCombinado = recargoCombinado > 0 && cobraRecargoCombinado(prod) && frutasDistintas(item.insumos_manuales, idsFruta) >= 2 ? recargoCombinado : 0;
-      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta) + (leche ? leche.recargo : 0) + extraCombinado);
+      const extraDoble = recargoDoble > 0 && cobraRecargoCombinado(prod) ? recargoDoble * extrasDobles(item.insumos_manuales, idsFruta) : 0;
+      const precioUnitario = isCortesia ? 0 : (esCortesiaGym ? costoUnitario : parseFloat(prod.precio_venta) + (leche ? leche.recargo : 0) + extraCombinado + extraDoble);
       const cantidad = parseFloat(item.cantidad);
       const subtotal = precioUnitario * cantidad;
       totalVentaCop += subtotal;
@@ -501,7 +505,8 @@ export async function processSale(req, res) {
             const sola = parseFloat(info[0]?.cantidad_sola) || 0;
             // Porciones escogidas al vender (fruta: 1 o 2); si no vienen, la cantidad configurada
             const porciones = porcionesFruta(ins);
-            const cantidadADescontar = porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1));
+            // Extra doble (×2): descuenta el doble
+            const cantidadADescontar = porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1)) * vecesExtra(ins);
 
             await descontar(ins.insumo_id, cantidadADescontar * det.cantidad);
           }
@@ -681,7 +686,7 @@ async function devolverConsumoLegacy(tx, det) {
       const comb = parseFloat(info[0]?.cantidad_combinada) || 0;
       const sola = parseFloat(info[0]?.cantidad_sola) || 0;
       const porciones = porcionesFruta(ins);
-      await devolver(ins.insumo_id, (porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1))) * cantLinea);
+      await devolver(ins.insumo_id, (porciones > 0 ? porciones : (comb > 0 ? comb : (sola > 0 ? sola : 1)) * vecesExtra(ins)) * cantLinea);
     }
   }
 }

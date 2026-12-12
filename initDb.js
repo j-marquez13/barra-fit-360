@@ -172,6 +172,7 @@ export async function initializeDatabase() {
       await db.execute('ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS activo INTEGER NOT NULL DEFAULT 1');
       await crearTablaAjustesTesoreria();
       await crearTablaAplicacionesAbono();
+      await crearTablaDeudasPerdidas();
       await crearTablasBolsillos();
       await db.execute('ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fecha_anulacion TIMESTAMP');
       await db.execute('ALTER TABLE sesiones_caja ADD COLUMN IF NOT EXISTS detalle_declarado TEXT');
@@ -787,6 +788,7 @@ async function runMigrations() {
   try { await db.execute('ALTER TABLE usuarios ADD COLUMN activo INTEGER NOT NULL DEFAULT 1'); } catch (e) { /* ya existe */ }
   await crearTablaAjustesTesoreria();
   await crearTablaAplicacionesAbono();
+  await crearTablaDeudasPerdidas();
   await crearTablasBolsillos();
   // Cuándo se anuló cada venta (para la lista de movimientos de Tesorería)
   try { await db.execute('ALTER TABLE ventas ADD COLUMN fecha_anulacion TIMESTAMP'); } catch (e) { /* ya existe */ }
@@ -1111,6 +1113,25 @@ async function crearTablaAplicacionesAbono() {
     monto_cop ${pg ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL
   )`);
   await db.execute('CREATE INDEX IF NOT EXISTS idx_abonos_aplicaciones_abono ON abonos_aplicaciones (abono_id)');
+}
+
+// Deudas que el cliente no va a pagar ("pasar a pérdidas"): no se borran. Se guarda cuánto debía
+// y el saldo del cliente queda en 0, así deja de sumar en cuentas por cobrar y recordatorios.
+// Si después paga, "Recuperar" le devuelve el saldo (recuperada_en deja de ser NULL).
+async function crearTablaDeudasPerdidas() {
+  const pg = !!usePostgres;
+  await db.execute(`CREATE TABLE IF NOT EXISTS deudas_perdidas (
+    id ${pg ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT'},
+    cliente_id INTEGER NOT NULL,
+    cliente_nombre TEXT,
+    monto_cop ${pg ? 'DOUBLE PRECISION' : 'REAL'} NOT NULL CHECK (monto_cop > 0),
+    motivo TEXT,
+    usuario_nombre TEXT,
+    fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    recuperada_en TIMESTAMP,
+    recuperada_por TEXT
+  )`);
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_deudas_perdidas_cliente ON deudas_perdidas (cliente_id)');
 }
 
 // Bolsillos de la tesorería: Reposición (el costo de lo vendido, para volver a comprar) y

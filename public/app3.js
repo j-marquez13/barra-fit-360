@@ -499,6 +499,7 @@ checkApiHealth();
       document.querySelectorAll('.cred-panel').forEach(p => p.classList.remove('active'));
       document.getElementById(`cred-${target}`).classList.add('active');
       if (target === 'antiguedad') loadAntiguedad();
+      if (target === 'perdidas') loadPerdidas();
       if (target === 'whatsapp') {
         if (typeof refreshWhatsAppEstado === 'function') refreshWhatsAppEstado();
         if (typeof loadReporteSemanal === 'function') loadReporteSemanal();
@@ -778,6 +779,7 @@ async function loadInitialData() {
       es_combinado: p.es_combinado ? true : false,
       usa_leche: !!p.usa_leche,
         recargo_combinado: Number(p.recargo_combinado) || 0,
+        recargo_doble: Number(p.recargo_doble) || 0,
       receta_base_id: p.receta_base_id || null
     }));
     STATE.recetasBase = rbRes;
@@ -831,7 +833,7 @@ function renderProducts() {
   filtered.forEach(p => {
     const stock = p.stock !== undefined ? p.stock : (p.stock_disponible || 0);
     const card = document.createElement('div');
-    const isDisabled = stock <= 0 && !p.es_batido;
+    const isDisabled = false; // se vende aunque no haya: el inventario queda en negativo y se ajusta después
     card.className = `product-card ${isDisabled ? 'card-disabled' : ''}`;
     
     let stockClass = 'stock-good';
@@ -1125,7 +1127,7 @@ function htmlOpcionesUnaFruta(bases) {
     return `
       <label class="bat-tile ${agotado ? 'bat-tile-off' : ''}" title="${escHtml(nombreBonito(b.nombre))}">
         <input type="checkbox" class="rb-opcion-cb" data-id="${b.id}" data-costo="${parseFloat(b.costo_total) || 0}" data-tipo="${tipo}"
-          data-nombre="${escHtml(nombreBonito(b.nombre))}" ${agotado ? 'disabled' : ''} onchange="elegirOpcionBatido(this)">
+          data-nombre="${escHtml(nombreBonito(b.nombre))}" onchange="elegirOpcionBatido(this)">
         <span class="bat-tile-emoji">${emojiBatido(b.nombre)}</span>
         <span class="bat-tile-nombre">${escHtml(nombreBonito(b.nombre))}</span>
         ${agotado ? '<span class="bat-tile-agotado">Agotado</span>' : ''}
@@ -1137,7 +1139,7 @@ function htmlOpcionesUnaFruta(bases) {
     return `
       <div class="bat-paso">${p.titulo} <small>${p.ayuda}</small></div>
       <div class="bat-tiles">${items.map(b => tile(b, p.tipo)).join('')}</div>`;
-  }).join('') + '<div class="bat-resumen" id="bat-resumen">Elige la fruta del batido.</div>';
+  }).join('') + '<div class="bat-resumen" id="bat-resumen">Elige qué lleva el batido.</div>';
 }
 
 // Fruta y leche: solo una (tocar otra cambia la elección; tocar la misma la quita)
@@ -1162,10 +1164,10 @@ const nombreCortoFruta = (n) => nombreBonito(String(n || '').replace(/\(.*?\)/g,
 
 function cardFruta(ins) {
   const stock = parseFloat(ins.stock_actual) || 0;
-  const agotado = stock < 1;
+  const agotado = stock < 1; // se puede escoger igual: el inventario queda en negativo
   return `
-    <div class="batido-option porc-card ${agotado ? 'batido-option-disabled' : ''}" data-id="${ins.id}" data-stock="${stock}"
-      ${agotado ? '' : `onclick="sumarPorcion(${ins.id}, 1)"`} role="button">
+    <div class="batido-option porc-card ${agotado ? 'porc-agotado' : ''}" data-id="${ins.id}" data-stock="${stock}"
+      onclick="sumarPorcion(${ins.id}, 1)" role="button">
       <span class="batido-option-body">
         <span class="batido-option-name">${emojiBatido(ins.nombre)} ${escHtml(nombreCortoFruta(ins.nombre))}</span>
         <span class="batido-option-sub">${agotado ? 'Agotado' : 'Stock ' + stock.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
@@ -1187,10 +1189,22 @@ function costoBatidoCombinado(costoFijo) {
   document.querySelectorAll('.ins-manual-cb:checked').forEach(cb => {
     const ins = porId.get(Number(cb.dataset.id)) || {};
     const comb = parseFloat(ins.cantidad_combinada) || 0, sola = parseFloat(ins.cantidad_sola) || 0;
-    total += (comb > 0 ? comb : (sola > 0 ? sola : 1)) * costo(cb.dataset.id);
+    const veces = (window._vecesExtra || {})[cb.dataset.id] === 2 ? 2 : 1;
+    total += (comb > 0 ? comb : (sola > 0 ? sola : 1)) * veces * costo(cb.dataset.id);
   });
   return Math.round(total * 100) / 100;
 }
+
+// Extra ×2 (doble proteína, doble leche…): marca el extra y lo pone doble; tocar otra vez lo deja sencillo
+window.marcarDobleExtra = function (id, forzar) {
+  const veces = window._vecesExtra || (window._vecesExtra = {});
+  const doble = forzar === undefined ? veces[id] !== 2 : !!forzar;
+  if (doble) veces[id] = 2; else delete veces[id];
+  const cb = document.querySelector(`.ins-manual-cb[data-id="${id}"]`);
+  if (cb && doble) cb.checked = true;
+  document.getElementById('doble-' + id)?.classList.toggle('activo', doble);
+  if (typeof window.updateBatidoCost === 'function') window.updateBatidoCost();
+};
 
 window.sumarPorcion = function (id, delta) {
   const porc = window._porcionesFruta || (window._porcionesFruta = {});
@@ -1202,12 +1216,11 @@ window.sumarPorcion = function (id, delta) {
   if (delta > 0) {
     if (total >= max) {
       // Ya están completas: si es una sola fruta distinta, se cambia por esta
-      if (actual === 0 && Object.keys(porc).filter(k => porc[k] > 0).length === 1 && max <= stock) {
+      if (actual === 0 && Object.keys(porc).filter(k => porc[k] > 0).length === 1) {
         for (const k of Object.keys(porc)) porc[k] = 0;
-        porc[id] = Math.min(max, Math.floor(stock));
-      } else { showToast(`El batido lleva ${max} porciones de fruta.`, 'warning'); return; }
-    } else if (actual + 1 > stock) { showToast('No hay más stock de esa fruta.', 'warning'); return; }
-    else porc[id] = actual + 1;
+        porc[id] = max;
+      } else { showToast(`El batido lleva hasta ${max} porciones de fruta.`, 'warning'); return; }
+    } else porc[id] = actual + 1;
   } else {
     porc[id] = Math.max(0, actual - 1);
   }
@@ -1223,7 +1236,7 @@ window.sumarPorcion = function (id, delta) {
   const cuenta = document.getElementById('porc-cuenta');
   if (cuenta) {
     cuenta.textContent = `${nuevo} / ${max} porciones`;
-    cuenta.classList.toggle('porc-ok', nuevo === max);
+    cuenta.classList.toggle('porc-ok', nuevo > 0);
   }
 };
 
@@ -1232,7 +1245,7 @@ window.sumarPorcion = function (id, delta) {
 async function addToCart(productId) {
   const prod = STATE.products.find(p => p.id === productId);
   const stock = prod ? (prod.stock !== undefined ? prod.stock : (prod.stock_disponible || 0)) : 0;
-  if (!prod || (!prod.es_batido && stock <= 0)) return;
+  if (!prod) return;
 
   if (prod.es_batido) {
     if (typeof openGenericModal === 'function') {
@@ -1306,14 +1319,16 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         const badgeClass = agotado ? 'out' : (bajo ? 'low' : 'ok');
         const badgeText = agotado ? 'Agotado' : ('Stock ' + stock.toLocaleString(undefined, { maximumFractionDigits: 2 }));
         return `
-          <label class="batido-option ${agotado ? 'batido-option-disabled' : ''}">
-            <input type="checkbox" class="ins-manual-cb" data-id="${ins.id}" ${agotado ? 'disabled' : ''} onchange="updateBatidoCost()">
+          <label class="batido-option">
+            <input type="checkbox" class="ins-manual-cb" data-id="${ins.id}" onchange="if (!this.checked) marcarDobleExtra(${ins.id}, false); updateBatidoCost()">
             <span class="batido-check"><i data-lucide="check"></i></span>
             <span class="batido-option-body">
               <span class="batido-option-name">${emojiBatido(ins.nombre)} ${ins.nombre}</span>
               <span class="batido-option-sub">${ins.unidad_medida || ''}</span>
             </span>
             <span class="batido-badge ${badgeClass}">${badgeText}</span>
+            ${esCombinado ? `<button type="button" class="btn-doble" id="doble-${ins.id}" title="Doble porción${Number(prod.recargo_doble) > 0 ? ` (+${fmtMontoMoneda(Number(prod.recargo_doble), 'COP')})` : ''}"
+              onclick="event.preventDefault(); event.stopPropagation(); marcarDobleExtra(${ins.id})">×2</button>` : ''}
           </label>`;
       };
 
@@ -1349,12 +1364,13 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         ];
         // Fruta: por porciones (tocar suma 1, hasta completar las del batido)
         window._porcionesFruta = {};
+        window._vecesExtra = {}; // extras marcados ×2 (doble proteína, doble leche…)
         window._maxPorcionesFruta = PORCIONES_FRUTA_BATIDO;
         const frutas = gruposInsumos[0].items;
         opcionesHtml = (frutas.length ? `
         <div class="batido-group">
           <div class="batido-group-title">🍓 Fruta <span class="batido-count" id="porc-cuenta">0 / ${PORCIONES_FRUTA_BATIDO} porciones</span></div>
-          <p class="porc-ayuda">Toca la fruta para sumar una porción. ${prod.receta_base_id ? 'Opcional.' : `El batido lleva ${PORCIONES_FRUTA_BATIDO}: dos de una fruta o una de cada.`}</p>
+          <p class="porc-ayuda">Toca la fruta para sumar una porción. Opcional: sin fruta, una porción, dos de una fruta o una de cada${Number(prod.recargo_combinado) > 0 ? ` (2 frutas distintas: +${fmtMontoMoneda(Number(prod.recargo_combinado), 'COP')})` : ''}.</p>
           <div class="batido-grid">${frutas.map(cardFruta).join('')}</div>
         </div>` : '') + gruposInsumos.slice(1).map(g => grupoBatido(g.titulo, g.icono, g.items.map(cardInsumo))).join('');
       } else if (!prod.receta_base_id && tieneRecetasBase) {
@@ -1379,7 +1395,7 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
         const res = document.getElementById('bat-resumen');
         if (res) {
           const txt = resumenOpcionesBatido();
-          res.innerHTML = txt ? `Tu batido: <strong>${txt}</strong>` : 'Elige la fruta del batido.';
+          res.innerHTML = txt ? `Tu batido: <strong>${txt}</strong>` : 'Elige qué lleva el batido.';
         }
       };
 
@@ -1427,8 +1443,12 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
             // Batido combinado: recolectar insumos manuales seleccionados
             const porc = window._porcionesFruta || {};
             const totalPorc = Object.values(porc).reduce((a, b) => a + b, 0);
-            if (!prod.receta_base_id && document.querySelector('.porc-card:not(.batido-option-disabled)') && totalPorc !== PORCIONES_FRUTA_BATIDO) {
-              showToast(`Elige ${PORCIONES_FRUTA_BATIDO} porciones de fruta (llevas ${totalPorc}).`, 'warning');
+            if (totalPorc > PORCIONES_FRUTA_BATIDO) {
+              showToast(`El batido lleva hasta ${PORCIONES_FRUTA_BATIDO} porciones de fruta.`, 'warning');
+              return;
+            }
+            if (!totalPorc && !document.querySelector('.ins-manual-cb:checked') && (document.querySelector('.porc-card') || document.querySelector('.ins-manual-cb'))) {
+              showToast('Elige qué lleva el batido (fruta, leche, proteína…).', 'warning');
               return;
             }
             const textos = [];
@@ -1438,16 +1458,23 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
               const ins = (STATE.insumos || []).find(i => i.id === parseInt(id));
               textos.push(`${emojiBatido(ins ? ins.nombre : '')} ${nombreCortoFruta(ins ? ins.nombre : 'Fruta')} ×${n}`);
             }
+            let dobles = 0;
             document.querySelectorAll('.ins-manual-cb:checked').forEach(cb => {
-              insumosManuales.push({ insumo_id: parseInt(cb.dataset.id), cantidad: 1 });
+              const doble = (window._vecesExtra || {})[cb.dataset.id] === 2;
+              if (doble) dobles++;
+              insumosManuales.push({ insumo_id: parseInt(cb.dataset.id), cantidad: 1, ...(doble ? { veces: 2 } : {}) });
               const ins = (STATE.insumos || []).find(i => i.id === parseInt(cb.dataset.id));
-              if (ins) textos.push(nombreCortoFruta(ins.nombre));
+              if (ins) textos.push(nombreCortoFruta(ins.nombre) + (doble ? ' ×2' : ''));
             });
             const costoCalc = costoBatidoCombinado(costoRecetaFija);
             // 2 frutas distintas: el batido sube (ej. $16.000 → $20.000); el servidor cobra lo mismo
             const frutasDif = Object.values(porc).filter(n => n > 0).length;
-            const recargoComb = frutasDif >= 2 ? (Number(prod.recargo_combinado) || 0) : 0;
-            if (recargoComb > 0) textos.push(`combinado +$${recargoComb.toLocaleString('es-CO')}`);
+            const recargoFrutas = frutasDif >= 2 ? (Number(prod.recargo_combinado) || 0) : 0;
+            if (recargoFrutas > 0) textos.push(`combinado +$${recargoFrutas.toLocaleString('es-CO')}`);
+            // Cada extra doble suma su recargo (el servidor cobra lo mismo)
+            const recargoDobles = dobles * (Number(prod.recargo_doble) || 0);
+            if (recargoDobles > 0) textos.push(`doble +$${recargoDobles.toLocaleString('es-CO')}`);
+            const recargoComb = recargoFrutas + recargoDobles;
             STATE.cart.push({ producto_id: productId, cantidad: 1, costo_produccion_calculado: costoCalc > 0 ? costoCalc : costoFinal, insumos_manuales: insumosManuales.length > 0 ? insumosManuales : null, opciones_txt: textos.join(' · ') || undefined, ...(recargoComb > 0 ? { combinado_recargo: recargoComb } : {}) });
           } else if (!prod.receta_base_id && tieneRecetasBase) {
             // Batido normal con recetas base: Costo dinámico basado en las recetas
@@ -1483,11 +1510,7 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
 
   const existing = STATE.cart.find(item => item.producto_id === productId && !item.leche_insumo_id && (!item.extras || item.extras.length === 0));
   if (existing) {
-    if (existing.cantidad < stock) {
-      existing.cantidad++;
-    } else {
-      showToast(`Stock máximo: ${stock} unidades`, 'warning');
-    }
+    existing.cantidad++;
   } else {
     STATE.cart.push({ producto_id: productId, cantidad: 1 });
   }
@@ -1504,11 +1527,9 @@ const basesActivas = (STATE.recetasBase || []).filter(r => r.activa_batido);
   const newQty = item.cantidad + delta;
   if (newQty <= 0) {
     removeFromCart(index);
-  } else if (newQty <= stock) {
-    item.cantidad = newQty;
-    renderCart();
   } else {
-    showToast(`Solo hay ${stock} unidades disponibles.`, 'warning');
+    item.cantidad = newQty; // sin tope: si no hay, el inventario queda en negativo
+    renderCart();
   }
 };
 
@@ -2233,6 +2254,7 @@ async function loadInventarioData() {
         es_combinado: p.es_combinado ? true : false,
         usa_leche: !!p.usa_leche,
         recargo_combinado: Number(p.recargo_combinado) || 0,
+        recargo_doble: Number(p.recargo_doble) || 0,
         receta_base_id: p.receta_base_id || null
     }));
     
@@ -4110,7 +4132,7 @@ function renderClientesTable(clientes) {
     return `
       <tr>
         <td>${c.id}</td>
-        <td><div class="client-name-cell"><div class="client-avatar">${getInitials(c.nombre)}</div><strong>${c.nombre}</strong> ${c.permite_saldo_favor ? '<i data-lucide="award" style="width:12px; height:12px; color:var(--cyan-neon);" title="Permite Saldo a Favor"></i>' : ''}</div></td>
+        <td><div class="client-name-cell"><div class="client-avatar">${getInitials(c.nombre)}</div><strong>${c.nombre}</strong> ${c.permite_saldo_favor ? '<i data-lucide="award" style="width:12px; height:12px; color:var(--cyan-neon);" title="Permite Saldo a Favor"></i>' : ''}${parseFloat(c.perdida_cop) > 0 ? `<span class="status-pill status-critical pill-perdida" title="Deuda que no pagó, pasada a pérdidas">Pérdida ${fmtMontoMoneda(parseFloat(c.perdida_cop), 'COP')}</span>` : ''}</div></td>
         <td>${c.identificacion}</td>
         <td>${c.telefono || '-'}</td>
         <td><div>$${limite.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</div><div class="credit-bar"><div class="credit-bar-fill ${barClass}" style="width:${pct}%"></div></div></td>
@@ -4127,6 +4149,7 @@ function renderClientesTable(clientes) {
     `;
   }).join('');
   window.filtrarTabla('search-clientes-input', 'tbody-clientes');
+  mostrarTabPerdidas();
   if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 
@@ -4214,6 +4237,13 @@ window.loadClientDetail = async function(clientId) {
         });
       });
     }
+    (data.perdidas || []).forEach(p => {
+      const monto = parseFloat(p.monto_cop) || 0;
+      movements.push({ fecha: p.fecha, fecha_txt: p.fecha_txt, tipo: 'Pérdida', clase: 'status-critical', signo: '-', monto,
+        detalle: `<div class="mov-productos">Pasó a pérdidas: no lo va a pagar${p.usuario_nombre ? ` <small>(${escHtml(p.usuario_nombre)})</small>` : ''}</div>${nota(p.motivo)}` });
+      if (p.recuperada_en) movements.push({ fecha: p.recuperada_en, fecha_txt: p.recuperada_txt, tipo: 'Recuperada', clase: 'status-warn', signo: '+', monto,
+        detalle: `<div class="mov-productos">Volvió a deberlo (se recuperó de pérdidas)${p.recuperada_por ? ` <small>(${escHtml(p.recuperada_por)})</small>` : ''}</div>` });
+    });
     movements.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
 
     if (movements.length === 0) {
@@ -4232,6 +4262,11 @@ window.loadClientDetail = async function(clientId) {
     // Botón registrar abono
     document.getElementById('btn-registrar-abono').onclick = () => showAbonoModal(clientId, data.cliente.nombre, saldo);
     document.getElementById('btn-registrar-deuda').onclick = () => showRegistrarDeudaModal(clientId, data.cliente.nombre, saldo, limite);
+    const btnPerdida = document.getElementById('btn-pasar-perdidas');
+    if (btnPerdida) {
+      btnPerdida.style.display = esAdminPerdidas() && saldo > 0.005 ? '' : 'none';
+      btnPerdida.onclick = () => showPasarAPerdidasModal(clientId, data.cliente.nombre, saldo);
+    }
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
   } catch (err) {
@@ -6330,6 +6365,7 @@ async function loadProductsFromAPI() {
         es_combinado: p.es_combinado ? true : false,
         usa_leche: !!p.usa_leche,
         recargo_combinado: Number(p.recargo_combinado) || 0,
+        recargo_doble: Number(p.recargo_doble) || 0,
         receta_base_id: p.receta_base_id || null
       }));
 
@@ -7906,7 +7942,34 @@ async function initTurnoSystem() {
   }
 }
 
+// Deja la pantalla de entrada como nueva: botones activos (al entrar con éxito quedaban en
+// "Verificando..." bloqueados y el siguiente cajero no podía entrar), sin contraseñas ni errores.
+function prepararPantallaEntrada() {
+  const botones = [
+    ['btn-iniciar-turno', '<i data-lucide="play-circle"></i> Iniciar Turno'],
+    ['btn-quick-login', '<i data-lucide="log-in"></i> Entrar']
+  ];
+  for (const [id, html] of botones) {
+    const b = document.getElementById(id);
+    if (b) { b.disabled = false; b.innerHTML = html; }
+  }
+  const sinCaja = document.getElementById('btn-entrar-sin-caja');
+  if (sinCaja) sinCaja.disabled = false;
+  for (const id of ['turno-password', 'ql-password']) {
+    const p = document.getElementById(id);
+    if (p) { p.value = ''; p.type = 'password'; p.classList.remove('input-error'); }
+  }
+  document.querySelectorAll('#turno-screen .pass-toggle-btn').forEach(b => { b.innerHTML = '<i data-lucide="eye"></i>'; });
+  for (const id of ['turno-error', 'ql-error']) document.getElementById(id)?.classList.remove('visible');
+  if (window.lucide) lucide.createIcons();
+}
+
 function mostrarFormularioTurno() {
+  prepararPantallaEntrada();
+  const qlCard = document.getElementById('quick-login-card');
+  if (qlCard) qlCard.style.display = 'none';
+  const brandP = document.querySelector('.turno-brand p');
+  if (brandP) brandP.textContent = 'Selecciona tu turno para iniciar la jornada';
   const card = document.getElementById('turno-form-card');
   if (card) card.style.display = 'block';
   if (!mostrarFormularioTurno._listo) {
@@ -7970,6 +8033,7 @@ function avisarSinTurno() {
  * Muestra el Quick Login card (cuando ya hay caja abierta)
  */
 function showQuickLogin(sesion) {
+  prepararPantallaEntrada();
   // Ocultar el formulario de turno completo
   const turnoCard = document.querySelector('.turno-card:not(.quick-login-card)');
   if (turnoCard) turnoCard.style.display = 'none';
@@ -7993,34 +8057,25 @@ function showQuickLogin(sesion) {
  * Configura los listeners del formulario Quick Login
  */
 function setupQuickLoginForm(sesion) {
+  // El turno al que se une puede cambiar entre un cierre de sesión y otro: se guarda aquí
+  setupQuickLoginForm._sesion = sesion;
+  // Los listeners se registran una sola vez (antes se sumaban en cada cierre de sesión
+  // y un solo clic mandaba varios inicios de sesión)
+  if (setupQuickLoginForm._listo) return;
+  setupQuickLoginForm._listo = true;
+
   const btnQL = document.getElementById('btn-quick-login');
   const qlPass = document.getElementById('ql-password');
-  
-  btnQL?.addEventListener('click', () => handleQuickLogin(sesion));
+
+  btnQL?.addEventListener('click', () => handleQuickLogin(setupQuickLoginForm._sesion));
   qlPass?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') handleQuickLogin(sesion);
+    if (e.key === 'Enter' && !btnQL?.disabled) handleQuickLogin(setupQuickLoginForm._sesion);
   });
 
   // Enter en el campo de usuario pasa al de contraseña
   const qlUser = document.getElementById('ql-usuario-input');
   qlUser?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { qlPass?.focus(); }
-  });
-  
-  // Reutilizar los toggle de ojo existentes
-  document.querySelectorAll('.pass-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.target;
-      const input = document.getElementById(targetId);
-      if (!input) return;
-      const isPassword = input.type === 'password';
-      input.type = isPassword ? 'text' : 'password';
-      btn.innerHTML = isPassword
-        ? '<i data-lucide="eye-off"></i>'
-        : '<i data-lucide="eye"></i>';
-      lucide.createIcons();
-      input.focus();
-    });
   });
 }
 
@@ -8151,27 +8206,25 @@ function setupTurnoForm() {
 
   // Enter en campo de contraseña también inicia turno
   passInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') iniciarTurno();
-  });
-
-  // Botones ojo (ver/ocultar contraseña)
-  document.querySelectorAll('.pass-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.dataset.target;
-      const input = document.getElementById(targetId);
-      if (!input) return;
-      const isPassword = input.type === 'password';
-      input.type = isPassword ? 'text' : 'password';
-      btn.innerHTML = isPassword
-        ? '<i data-lucide="eye-off"></i>'
-        : '<i data-lucide="eye"></i>';
-      lucide.createIcons();
-      input.focus();
-    });
+    if (e.key === 'Enter' && !btnIniciar?.disabled) iniciarTurno();
   });
 
   lucide.createIcons();
 }
+
+// Botones ojo (ver/ocultar contraseña): un solo listener para todos. Antes cada pantalla
+// registraba el suyo sobre todos los botones y, con dos, el clic mostraba y ocultaba a la vez.
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('.pass-toggle-btn');
+  if (!btn) return;
+  const input = document.getElementById(btn.dataset.target);
+  if (!input) return;
+  const isPassword = input.type === 'password';
+  input.type = isPassword ? 'text' : 'password';
+  btn.innerHTML = isPassword ? '<i data-lucide="eye-off"></i>' : '<i data-lucide="eye"></i>';
+  lucide.createIcons();
+  input.focus();
+});
 
 /**
  * Muestra el modal de cambio de contraseña obligatorio (primer login).
@@ -8195,19 +8248,6 @@ function pedirCambioPassword() {
     btnGuardar.innerHTML = '<i data-lucide="check"></i> Guardar y continuar';
     overlay.classList.add('open');
     lucide.createIcons();
-
-    // Toggle de ojo para los dos campos
-    overlay.querySelectorAll('.pass-toggle-btn').forEach(btn => {
-      btn.onclick = () => {
-        const input = document.getElementById(btn.dataset.target);
-        if (!input) return;
-        const isPassword = input.type === 'password';
-        input.type = isPassword ? 'text' : 'password';
-        btn.innerHTML = isPassword ? '<i data-lucide="eye-off"></i>' : '<i data-lucide="eye"></i>';
-        lucide.createIcons();
-        input.focus();
-      };
-    });
 
     const cerrar = () => overlay.classList.remove('open');
 
@@ -10133,6 +10173,110 @@ window.verClienteDesdeAntiguedad = function(id) {
   setTimeout(() => document.getElementById('client-detail-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
 };
 document.getElementById('btn-antiguedad-cargar')?.addEventListener('click', loadAntiguedad);
+
+// ============================================
+// DEUDAS PASADAS A PÉRDIDAS (solo administrador)
+// ============================================
+function esAdminPerdidas() {
+  try {
+    const p = JSON.parse(sessionStorage.getItem('bf360_auth') || '{}').permisos || [];
+    return p.includes('all') || p.includes('admin');
+  } catch (e) { return false; }
+}
+function mostrarTabPerdidas() {
+  const tab = document.getElementById('tab-cred-perdidas');
+  if (tab) tab.style.display = esAdminPerdidas() ? '' : 'none';
+}
+
+function showPasarAPerdidasModal(clientId, nombre, saldo) {
+  openGenericModal(`Pasar a pérdidas — ${nombre}`, `
+    <div class="perdida-aviso">
+      Debe <strong>${fmtMontoMoneda(saldo, 'COP')}</strong>. Si no lo va a pagar, esta deuda:
+      <ul style="margin:6px 0 0 18px;">
+        <li>deja de sumar en <strong>cuentas por cobrar</strong> y en los recordatorios de WhatsApp,</li>
+        <li>queda en la lista de <strong>Pérdidas</strong> con su nombre y el monto,</li>
+        <li><strong>no se borra</strong>: sus compras siguen en el historial. Si después paga, se puede recuperar.</li>
+      </ul>
+    </div>
+    <div class="form-group"><label>Motivo (opcional)</label><input type="text" id="inp-perdida-motivo" maxlength="300" placeholder="Ej: No contesta, se fue del gimnasio"></div>
+  `, async () => {
+    DOM.btnSubmitGeneric.disabled = true;
+    try {
+      const res = await fetch(`/api/clientes/${clientId}/perdida`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: document.getElementById('inp-perdida-motivo').value })
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'No se pudo pasar a pérdidas.');
+      showToast(`${nombre}: ${fmtMontoMoneda(d.monto_cop, 'COP')} pasó a pérdidas.`, 'success');
+      closeGenericModal();
+      loadClientesData();
+      loadClientDetail(clientId);
+    } catch (e) {
+      showToast(e.message, 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="user-x"></i> Sí, pasar a pérdidas';
+  lucide.createIcons();
+}
+window.showPasarAPerdidasModal = showPasarAPerdidasModal;
+
+async function loadPerdidas() {
+  const tbody = document.getElementById('tbody-perdidas');
+  const totalBox = document.getElementById('perdidas-total');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="5" class="loading-cell">Cargando…</td></tr>';
+  try {
+    const res = await fetch('/api/perdidas');
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || 'No se pudo cargar.');
+    loadPerdidas.lista = d.perdidas;
+    totalBox.innerHTML = `<span>Total en pérdidas:</span><strong>${fmtMontoMoneda(d.total, 'COP')}</strong><small>${d.cantidad} deuda${d.cantidad === 1 ? '' : 's'} sin cobrar</small>`;
+    tbody.innerHTML = d.perdidas.length ? d.perdidas.map(p => `
+      <tr class="${p.recuperada ? 'perdida-recuperada' : ''}">
+        <td><strong>${escHtml(p.nombre)}</strong>${p.telefono ? `<br><small class="text-muted">${escHtml(p.telefono)}</small>` : ''}</td>
+        <td class="font-outfit">${fmtMontoMoneda(p.monto_cop, 'COP')}</td>
+        <td>${escHtml(p.fecha_txt || '—')}${p.usuario ? `<br><small class="text-muted">${escHtml(p.usuario)}</small>` : ''}</td>
+        <td>${escHtml(p.motivo || '—')}</td>
+        <td>${p.recuperada
+          ? `<span class="status-pill status-ok">Recuperada ${escHtml(p.recuperada_txt)}</span>`
+          : `<div class="table-actions">
+              <button class="table-btn btn-detail" onclick="verClienteDesdeAntiguedad(${p.cliente_id})"><i data-lucide="eye" style="width:12px; height:12px;"></i> Ver</button>
+              <button class="table-btn" style="background:var(--warning); color:#000;" onclick="recuperarPerdida(${p.id})"><i data-lucide="undo-2" style="width:12px; height:12px;"></i> Recuperar</button>
+            </div>`}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="loading-cell">No hay deudas en pérdidas.</td></tr>';
+    lucide.createIcons();
+  } catch (e) {
+    totalBox.innerHTML = '';
+    tbody.innerHTML = `<tr><td colspan="5" class="loading-cell">${escHtml(e.message)}</td></tr>`;
+  }
+}
+window.recuperarPerdida = function(id) {
+  const p = (loadPerdidas.lista || []).find(x => x.id === id);
+  if (!p) return;
+  const nombre = p.nombre, monto = p.monto_cop;
+  openGenericModal(`Recuperar deuda — ${nombre}`, `
+    <p>${escHtml(nombre)} vuelve a deber <strong>${fmtMontoMoneda(monto, 'COP')}</strong>: sale de la lista de pérdidas y se le puede cobrar con <strong>Abonar</strong>.</p>
+  `, async () => {
+    DOM.btnSubmitGeneric.disabled = true;
+    try {
+      const res = await fetch(`/api/perdidas/${id}/recuperar`, { method: 'POST' });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'No se pudo recuperar.');
+      showToast(`${nombre} vuelve a deber ${fmtMontoMoneda(d.monto_cop, 'COP')}.`, 'success');
+      closeGenericModal();
+      loadPerdidas();
+      loadClientesData();
+    } catch (e) {
+      showToast(e.message, 'danger');
+      DOM.btnSubmitGeneric.disabled = false;
+    }
+  });
+  DOM.btnSubmitGeneric.innerHTML = '<i data-lucide="undo-2"></i> Sí, recuperar';
+  lucide.createIcons();
+};
+document.getElementById('btn-perdidas-cargar')?.addEventListener('click', loadPerdidas);
 
 // ============================================
 // ERRORES DE CIERRE POR CAJERO
